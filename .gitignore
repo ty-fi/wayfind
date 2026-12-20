@@ -1,0 +1,15 @@
+# Secrets: Stadia API key lives here (see docs/03-implementation.md §3.1)
+local.properties
+
+# Gradle / Android Studio
+.gradle/
+build/
+.idea/
+*.iml
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# OS
+.DS_Store
