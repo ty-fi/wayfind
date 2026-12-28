@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Wayfind clickable mockup</title>
 <!--
   Wayfind clickable mockup (level 1: no network, one hard-coded trip).
@@ -121,6 +121,19 @@
   .toggle button.sel { border-color: var(--wf-blue); background: #eef5fb; color: var(--wf-blue); font-weight: 600; }
   .handoff { justify-content: center; align-items: center; text-align: center; background: #f6f7f9; }
   .settings label { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--wf-line); font-size: 16px; }
+
+  /* trace screen: while drawing, the browser must not treat a one-finger drag as page scroll */
+  .map.drawing, .map.drawing .maplibregl-canvas-container, .map.drawing canvas { touch-action: none !important; }
+
+  /* on a real phone: the mockup is the phone (no bezel, full viewport); the controls sit below it */
+  @media (max-width: 520px) {
+    .wrap { padding: 0; gap: 0; }
+    .phone { width: 100vw; height: 100vh; height: 100dvh; border-radius: 0; padding: 0; box-shadow: none; }
+    .screenwrap { border-radius: 0; }
+    .status { display: none; }
+    .screen { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .panel { padding: 16px 12px; max-width: none; }
+  }
 </style>
 </head>
 <body>
@@ -714,11 +727,16 @@ function drawTrace() {
   target.addEventListener('pointerup', end);
   target.addEventListener('pointercancel', end);
   if (v.map) v.map.dragPan.disable();
+  setDrawing(!moveMode);
+}
+function setDrawing(on) {
+  document.querySelector('#s-trace .map').classList.toggle('drawing', on);
 }
 function toggleMove() {
   moveMode = !moveMode;
   const m = MAPS.trace && MAPS.trace.map;
   if (m) moveMode ? m.dragPan.enable() : m.dragPan.disable();
+  setDrawing(!moveMode);
   const b = document.getElementById('moveBtn');
   b.textContent = moveMode ? 'Draw' : 'Move map';
 }
