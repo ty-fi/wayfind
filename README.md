@@ -25,6 +25,10 @@ Read them in order. A developer (or Claude Code) should be able to build the pro
 
 A native Android app (Kotlin) on OpenStreetMap data via Stadia Maps: optionally guess where the destination is and trace the route with your finger, see a simple colored overview of the route, then drive with one big text instruction at a time, spoken once, plus a quiet off-route alert that offers “I’ll find my way” or “Take me to Google Maps.” A single “How did you do?” at the end.
 
+## Clickable mockup
+
+`mockup/index.html` is a self-contained, offline click-through of every screen in `02`, using the real Raleigh → Durham route and its simplified instructions. Open it in any browser. Pin and trace are scored with the §5 rules; the map is a placeholder.
+
 ## Building
 
 Requirements: Android Studio (its bundled JDK works for the command line too) and the Android SDK with platform `android-37.2`.
@@ -34,10 +38,15 @@ Requirements: Android Studio (its bundled JDK works for the command line too) an
 
    ```sh
    export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-   ./gradlew :core-routing:test      # unit tests, plus the live Stadia smoke test if a key is set
-   ./gradlew :app:assembleDebug      # debug APK
+   ./gradlew test                          # all offline tests, including the golden files
+   ./gradlew :app:assembleDebug            # debug APK
+   ./gradlew :core-routing:liveTest        # M0 smoke test: one real route (~20 Stadia credits)
+   ./gradlew :core-routing:fetchCorpus     # fetch corpus routes not yet saved (~20 credits each)
+   ./gradlew :core-steps:test -PupdateGolden   # accept changed simplifier output
    ```
 
-The live test (`StadiaLiveTest`) fetches one real route (about 20 Stadia credits), prints its raw maneuvers, and saves the response to `testdata/routes/`. It is skipped when no key is configured.
+### Test corpus and golden files
 
-Modules so far: `app`, `core-model`, `core-routing`. The rest of the layout in `docs/03-implementation.md` §1.1 (`core-steps`, `core-geo`, `core-data`) is added at the milestone that needs it.
+`testdata/corpus.tsv` lists the test trips (name, category, start, destination, destination name). `fetchCorpus` saves each route’s raw Stadia response to `testdata/routes/{name}.json` once and never refetches it. The golden test simplifies every saved route and compares the result with `testdata/expected/{name}.txt`. A new route gets its expected file written automatically; review it against the checklist in `docs/03-implementation.md` §8. A changed output fails the test until you either fix the simplifier or accept the change with `-PupdateGolden`.
+
+Modules so far: `app`, `core-model`, `core-routing`, `core-steps`. The rest of the layout in `docs/03-implementation.md` §1.1 (`core-geo`, `core-data`) is added at the milestone that needs it.

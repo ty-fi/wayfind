@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wayfind clickable mockup</title>
+<!--
+  Wayfind clickable mockup (level 1: no network, one hard-coded trip).
+  Route geometry and instructions come from testdata/routes/m0-raleigh-durham.json and
+  testdata/expected/m0-raleigh-durham.txt. Pin and trace scoring follow docs/03 §5.
+  The map is a placeholder: the app uses a Stadia map with minor labels removed.
+-->
+<style>
+  body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+         background: var(--background, #fff); color: var(--foreground, #171717); }
+  .wrap { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; padding: 8px 0 16px; }
+
+  /* ---- controls panel (Orca theme) ---- */
+  .panel { flex: 1 1 260px; min-width: 240px; max-width: 420px; font-size: 14px; line-height: 1.45; }
+  .panel h2 { font-size: 15px; margin: 0 0 4px; }
+  .panel .muted { color: var(--muted-foreground, #6b7280); }
+  .panel section { border: 1px solid var(--border, #e5e7eb); border-radius: var(--radius, 8px);
+                   padding: 12px 14px; margin-bottom: 12px; background: var(--card, #fff); color: var(--card-foreground, #171717); }
+  .panel button, .panel select { font: inherit; font-size: 13px; border-radius: calc(var(--radius, 8px) - 2px);
+      border: 1px solid var(--border, #e5e7eb); background: var(--secondary, #f4f4f5); color: var(--secondary-foreground, #171717);
+      padding: 6px 10px; margin: 3px 4px 3px 0; cursor: pointer; }
+  .panel button:hover { background: var(--accent, #e4e4e7); color: var(--accent-foreground, #171717); }
+  .panel button.primary { background: var(--primary, #18181b); color: var(--primary-foreground, #fff); border-color: transparent; }
+  .panel code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+  .panel pre { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; white-space: pre-wrap; margin: 6px 0 0;
+               background: var(--muted, #f4f4f5); color: var(--foreground, #171717); padding: 8px; border-radius: 6px; }
+  .panel label { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
+
+  /* ---- phone (fixed palette, scoped) ---- */
+  .phone { --wf-blue: #0072B2; --wf-ink: #1b1d21; --wf-sub: #5d6470; --wf-line: #e3e5e8; --wf-bg: #ffffff; --wf-amber: #F2A900;
+           flex: 0 0 auto; width: 390px; height: 800px; border-radius: 44px; background: #0d0e10; padding: 12px;
+           box-sizing: border-box; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+  .screenwrap { position: relative; width: 100%; height: 100%; border-radius: 34px; overflow: hidden; background: var(--wf-bg);
+                color: var(--wf-ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .status { position: absolute; top: 0; left: 0; right: 0; height: 34px; display: flex; justify-content: space-between;
+            align-items: center; padding: 0 26px; font-size: 13px; font-weight: 600; z-index: 5; pointer-events: none; }
+  .screen { position: absolute; inset: 0; padding-top: 34px; display: none; flex-direction: column; box-sizing: border-box; }
+  .screen.on { display: flex; }
+  .pad { padding: 12px 20px; }
+  .h1 { font-size: 26px; font-weight: 700; margin: 6px 0 2px; }
+  .sub { color: var(--wf-sub); font-size: 14px; }
+  .btn { display: block; width: 100%; box-sizing: border-box; border: 0; border-radius: 14px; padding: 15px 16px; font-size: 17px;
+         font-weight: 600; cursor: pointer; background: var(--wf-blue); color: #fff; font-family: inherit; }
+  .btn.ghost { background: transparent; color: var(--wf-blue); }
+  .btn.light { background: #eef3f8; color: var(--wf-blue); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .row { display: flex; gap: 10px; }
+  .row .btn { flex: 1; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px 4px; }
+  .link { background: none; border: 0; color: var(--wf-blue); font-size: 15px; cursor: pointer; font-family: inherit; padding: 6px; }
+
+  /* home */
+  .search { margin: 14px 20px 0; display: flex; align-items: center; gap: 10px; border-radius: 14px; background: #f1f3f5; padding: 13px 14px; }
+  .search input { border: 0; background: transparent; font-size: 17px; flex: 1; outline: none; font-family: inherit; color: var(--wf-ink); }
+  .result { padding: 13px 20px; border-bottom: 1px solid var(--wf-line); cursor: pointer; }
+  .result:hover { background: #f6f8fa; }
+  .result b { display: block; font-size: 16px; font-weight: 600; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 22px 22px 0 0;
+           box-shadow: 0 -6px 24px rgba(0,0,0,.15); padding: 10px 20px 26px; z-index: 4; }
+  .sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: #d5d8dc; margin: 0 auto 12px; }
+  .choice { display: block; width: 100%; text-align: left; border: 1.5px solid var(--wf-line); border-radius: 14px; background: #fff;
+            padding: 13px 14px; margin-top: 10px; cursor: pointer; font-family: inherit; font-size: 16px; color: var(--wf-ink); }
+  .choice small { display: block; color: var(--wf-sub); font-size: 13px; margin-top: 2px; }
+  .choice.default { border-color: var(--wf-blue); background: #eef5fb; }
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.25); z-index: 3; }
+
+  /* maps */
+  .map { flex: 1; position: relative; min-height: 0; }
+  .map svg { width: 100%; height: 100%; display: block; touch-action: none; }
+  .prompt { padding: 8px 20px 10px; font-size: 18px; font-weight: 600; }
+  .verdict { font-size: 30px; font-weight: 800; margin: 2px 0; }
+  .v-CLOSE { color: #00845a; } .v-ROUGHLY { color: #b26b00; } .v-WAY_OFF { color: #c0392b; }
+  .tools { display: flex; gap: 8px; padding: 10px 20px 18px; }
+  .tools .btn { padding: 13px 10px; font-size: 16px; }
+
+  /* overview */
+  .summary { font-size: 17px; font-weight: 600; line-height: 1.35; padding: 4px 20px 10px; }
+  .legs { padding: 4px 20px 0; }
+  .leg { display: flex; gap: 12px; align-items: center; padding: 8px 6px; border-radius: 10px; cursor: pointer; }
+  .leg.sel { background: #f1f4f7; }
+  .sw { width: 8px; align-self: stretch; border-radius: 4px; }
+  .leg b { font-size: 16px; } .leg span { color: var(--wf-sub); font-size: 13px; display: block; }
+  .leg .d { margin-left: auto; color: var(--wf-ink); font-weight: 600; font-size: 14px; white-space: nowrap; }
+
+  /* drive */
+  .drive { background: #000; color: #fff; justify-content: center; }
+  .drive .instr { font-size: 38px; font-weight: 800; line-height: 1.15; padding: 0 26px; transition: opacity .35s; min-height: 132px;
+                  display: flex; align-items: flex-end; }
+  .drive .meta { padding: 18px 26px 0; font-size: 18px; color: #b8bec7; }
+  .drive .meta b { color: #fff; font-weight: 600; }
+  .drive .end { position: absolute; bottom: 22px; left: 0; right: 0; text-align: center; }
+  .drive .end button { background: none; border: 0; color: #6c727b; font-size: 14px; cursor: pointer; font-family: inherit; }
+  .offroute { background: var(--wf-amber); color: #1b1300; }
+  .offroute .title { font-size: 40px; font-weight: 900; padding: 22px 26px 4px; }
+  .offroute .note { padding: 0 26px 14px; font-size: 16px; }
+  .bigbtns { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 0 16px 20px; }
+  .bigbtns button { flex: 1; border: 0; border-radius: 22px; font-size: 26px; font-weight: 800; cursor: pointer; font-family: inherit; }
+  .bigbtns .find { background: #1b1300; color: #fff; }
+  .bigbtns .gm { background: #fff; color: #1b1300; }
+  .arrived { font-size: 40px; font-weight: 900; padding: 0 26px; }
+
+  /* rating */
+  .rate { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
+  .rate .btn { padding: 20px; font-size: 20px; }
+  .toggle { display: flex; gap: 10px; padding: 0 20px; }
+  .toggle button { flex: 1; padding: 12px; border-radius: 12px; border: 1.5px solid var(--wf-line); background: #fff; font-size: 16px;
+                   cursor: pointer; font-family: inherit; color: var(--wf-ink); }
+  .toggle button.sel { border-color: var(--wf-blue); background: #eef5fb; color: var(--wf-blue); font-weight: 600; }
+  .handoff { justify-content: center; align-items: center; text-align: center; background: #f6f7f9; }
+  .settings label { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--wf-line); font-size: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="phone"><div class="screenwrap">
+  <div class="status" id="status"><span id="clock">9:41</span><span>▮▮▮ ◔</span></div>
+
+  <!-- 1 Home -->
+  <div class="screen" id="s-home">
+    <div class="topbar"><span class="h1" style="margin:0">Wayfind</span><button class="link" onclick="go('settings')" title="Settings">⚙︎</button></div>
+    <div class="search"><span>🔍</span><input id="q" placeholder="Where to?" autocomplete="off" oninput="onSearch()"></div>
+    <div id="results"></div>
+    <div class="pad sub" id="hint" style="margin-top:8px">Starting from your current location.<br>Try typing “Durham”.</div>
+    <div id="sheetWrap" style="display:none">
+      <div class="scrim" onclick="closeSheet()"></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div style="font-size:19px;font-weight:700" id="sheetTitle">Downtown Durham</div>
+        <div class="sub">How do you want to start?</div>
+        <button class="choice" data-mode="pinTrace" onclick="startMode('pinTrace')">Pin &amp; trace<small>Guess where it is, then draw your way there</small></button>
+        <button class="choice" data-mode="trace" onclick="startMode('trace')">Trace only<small>Draw the way you’d go</small></button>
+        <button class="choice" data-mode="skip" onclick="startMode('skip')">Skip to overview<small>See the route</small></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- settings -->
+  <div class="screen" id="s-settings">
+    <div class="topbar"><button class="link" onclick="go('home')">‹ Back</button><span style="font-weight:600">Settings</span><span style="width:50px"></span></div>
+    <div class="pad settings">
+      <label>Voice <input type="checkbox" id="voiceSetting" checked onchange="S.voice=this.checked; syncVoice()"></label>
+      <label>Default activity
+        <select id="defaultMode" onchange="S.defaultMode=this.value">
+          <option value="pinTrace">Pin &amp; trace</option><option value="trace">Trace only</option><option value="skip">Skip to overview</option>
+        </select></label>
+    </div>
+  </div>
+
+  <!-- 2 Pin -->
+  <div class="screen" id="s-pin">
+    <div class="topbar"><span></span><button class="link" onclick="afterPin(true)">Skip</button></div>
+    <div class="prompt">Where is <span class="destName"></span>? Tap the map.</div>
+    <div class="map"><svg id="pinMap"></svg></div>
+    <div class="tools"><button class="btn" id="pinCheck" disabled onclick="checkPin()">Check</button></div>
+  </div>
+
+  <!-- 3 Pin feedback -->
+  <div class="screen" id="s-pinfb">
+    <div class="pad" style="padding-bottom:4px">
+      <div class="verdict" id="pinVerdict"></div>
+      <div class="sub" style="font-size:16px;color:var(--wf-ink)" id="pinSentence"></div>
+    </div>
+    <div class="map"><svg id="pinFbMap"></svg></div>
+    <div class="tools"><button class="btn" onclick="afterPinFeedback()">Next</button></div>
+  </div>
+
+  <!-- 4 Trace -->
+  <div class="screen" id="s-trace">
+    <div class="topbar"><span></span><button class="link" onclick="afterTrace(true)">Skip</button></div>
+    <div class="prompt">Draw the way you’d go. Start at your location.</div>
+    <div class="map"><svg id="traceMap"></svg></div>
+    <div class="tools">
+      <button class="btn light" onclick="undoStroke()">Undo</button>
+      <button class="btn light" onclick="clearStrokes()">Clear</button>
+      <button class="btn" id="traceCheck" disabled onclick="checkTrace()">Check</button>
+    </div>
+  </div>
+
+  <!-- 5 Trace feedback -->
+  <div class="screen" id="s-tracefb">
+    <div class="pad" style="padding-bottom:4px">
+      <div class="verdict" id="traceVerdict"></div>
+      <div class="sub">Your line <span style="color:#D55E00">━</span> and the route <span style="color:#0072B2">━</span></div>
+    </div>
+    <div class="map"><svg id="traceFbMap"></svg></div>
+    <div class="tools"><button class="btn" onclick="go('overview')">Next</button></div>
+  </div>
+
+  <!-- 6 Overview -->
+  <div class="screen" id="s-overview" style="overflow-y:auto">
+    <div class="topbar"><button class="link" onclick="restart()">‹ Change</button><span class="sub" id="ovArrive"></span></div>
+    <div class="summary" id="summary"></div>
+    <div style="height:300px;flex:0 0 300px" class="map"><svg id="ovMap"></svg></div>
+    <div class="legs" id="legList"></div>
+    <div class="pad" style="padding-top:12px">
+      <button class="btn" onclick="startDrive()">Start</button>
+      <button class="btn ghost" style="font-size:15px" onclick="handOff('overview')">Open in Google Maps instead</button>
+    </div>
+  </div>
+
+  <!-- 7 Drive -->
+  <div class="screen drive" id="s-drive">
+    <div class="instr" id="instr"></div>
+    <div class="meta"><b class="destName"></b> · arrive <span class="arriveAt"></span></div>
+    <div class="end"><button onclick="endTrip()">End trip</button></div>
+  </div>
+
+  <!-- 8 Off route -->
+  <div class="screen offroute" id="s-offroute">
+    <div class="title">Off route</div>
+    <div class="note"><span class="destName"></span> · arrive <span class="arriveAt"></span></div>
+    <div class="bigbtns">
+      <button class="find" onclick="findMyWay()">I’ll find my way</button>
+      <button class="gm" onclick="handOff('drive')">Take me to Google Maps</button>
+    </div>
+  </div>
+
+  <!-- arrived -->
+  <div class="screen drive" id="s-arrived" onclick="go('rating')">
+    <div class="arrived">You’ve arrived</div>
+    <div class="meta"><b class="destName"></b></div>
+  </div>
+
+  <!-- Google Maps handoff (stand-in) -->
+  <div class="screen handoff" id="s-handoff">
+    <div style="font-size:54px">🗺️</div>
+    <div class="h1">Google Maps</div>
+    <div class="sub pad">Turn-by-turn navigation to <span class="destName"></span>.<br>Wayfind has stopped tracking.</div>
+    <div class="pad" style="width:100%;box-sizing:border-box"><button class="btn light" onclick="go('rating')">Later: open Wayfind again</button></div>
+  </div>
+
+  <!-- 9 Rating -->
+  <div class="screen" id="s-rating">
+    <div class="pad" style="padding-top:40px">
+      <div id="madeItBlock" style="display:none;margin-bottom:22px">
+        <div class="h1" style="font-size:22px">Did you make it?</div>
+        <div class="toggle" style="padding:10px 0 0">
+          <button onclick="madeIt(this,true)">Yes</button><button onclick="madeIt(this,false)">No</button>
+        </div>
+      </div>
+      <div class="h1">How did you do?</div>
+      <div class="sub"><span class="destName"></span></div>
+    </div>
+    <div class="rate">
+      <button class="btn" onclick="rate('EASY')">Easy</button>
+      <button class="btn" onclick="rate('SOME_TROUBLE')">Some trouble</button>
+      <button class="btn" onclick="rate('GOT_LOST')">Got lost</button>
+    </div>
+  </div>
+
+  <!-- done -->
+  <div class="screen" id="s-done">
+    <div class="pad" style="padding-top:60px;text-align:center">
+      <div style="font-size:48px">✓</div>
+      <div class="h1">Thanks</div>
+      <div class="sub">Trip saved.</div>
+    </div>
+    <div class="pad" style="margin-top:auto;padding-bottom:30px"><button class="btn light" onclick="restart()">New trip</button></div>
+  </div>
+</div></div>
+
+<div class="panel">
+  <section>
+    <h2>Wayfind clickable mockup</h2>
+    <div class="muted">One hard-coded trip: downtown Raleigh → downtown Durham (real route and simplified instructions from the corpus). The map is a placeholder; the app uses a Stadia map with minor labels removed. Pan and zoom aren’t mocked.</div>
+  </section>
+  <section>
+    <h2>Screen: <span id="screenName"></span></h2>
+    <div id="sim"></div>
+  </section>
+  <section>
+    <label><input type="checkbox" id="voicePanel" checked onchange="S.voice=this.checked; syncVoice()"> Speak instructions</label>
+    <div style="margin-top:6px">
+      <button onclick="restart()">Restart</button>
+      <select onchange="if(this.value){jump(this.value);this.value=''}">
+        <option value="">Jump to screen…</option>
+        <option>home</option><option>pin</option><option>trace</option><option>overview</option>
+        <option>drive</option><option>offroute</option><option>rating</option>
+      </select>
+    </div>
+  </section>
+  <section id="recordBox" style="display:none">
+    <h2>Trip record (03 §7)</h2>
+    <pre id="record"></pre>
+  </section>
+</div>
+</div>
+
+<script>
+// ------------------------------------------------------------------ data
+const ROUTE = [[35.77957,-78.6382,0],[35.77989,-78.63813,3],[35.78049,-78.6381,6],[35.78118,-78.63818,9],[35.78121,-78.63911,12],[35.78124,-78.64003,15],[35.78128,-78.64105,18],[35.7813,-78.64167,21],[35.78201,-78.64163,24],[35.78258,-78.6416,27],[35.78311,-78.64159,30],[35.78389,-78.64155,33],[35.78426,-78.64158,36],[35.78454,-78.64178,39],[35.78475,-78.64215,42],[35.78513,-78.64249,45],[35.78597,-78.64271,48],[35.78749,-78.64302,51],[35.78815,-78.64299,54],[35.78952,-78.64278,57],[35.79068,-78.64246,60],[35.7912,-78.64231,63],[35.79232,-78.64202,66],[35.79337,-78.64173,69],[35.79387,-78.6415,72],[35.79418,-78.64125,75],[35.79455,-78.64073,78],[35.79489,-78.64045,81],[35.79534,-78.64037,84],[35.79563,-78.64045,87],[35.79595,-78.64068,90],[35.79616,-78.64095,93],[35.79632,-78.64126,96],[35.79639,-78.64161,99],[35.79645,-78.64186,102],[35.79658,-78.64221,105],[35.79681,-78.64268,108],[35.79732,-78.64375,111],[35.79773,-78.64463,114],[35.79784,-78.64503,117],[35.79789,-78.64569,120],[35.79793,-78.64643,123],[35.79792,-78.64694,126],[35.79783,-78.64739,129],[35.79768,-78.64777,132],[35.79741,-78.6482,135],[35.79715,-78.64858,138],[35.79689,-78.64924,141],[35.79655,-78.65011,144],[35.79633,-78.65075,147],[35.79617,-78.6513,150],[35.79599,-78.65184,153],[35.79583,-78.65237,156],[35.79579,-78.65276,159],[35.7958,-78.65293,162],[35.79584,-78.65326,165],[35.7959,-78.65374,168],[35.79594,-78.65413,171],[35.79601,-78.65453,174],[35.79613,-78.6549,177],[35.79624,-78.65515,180],[35.79668,-78.65592,183],[35.79708,-78.65627,186],[35.79751,-78.65645,189],[35.79762,-78.65653,192],[35.79781,-78.65676,195],[35.79876,-78.6578,198],[35.79904,-78.65818,201],[35.79937,-78.65883,204],[35.80008,-78.66078,207],[35.80042,-78.66184,210],[35.80044,-78.66227,213],[35.80045,-78.66286,216],[35.80045,-78.66431,219],[35.80046,-78.66649,222],[35.80046,-78.6695,225],[35.80046,-78.66973,228],[35.8005,-78.67079,231],[35.80056,-78.67104,234],[35.80062,-78.67127,237],[35.8009,-78.67209,240],[35.80096,-78.67235,243],[35.80101,-78.67317,246],[35.80101,-78.67382,249],[35.80101,-78.67418,252],[35.80103,-78.67526,255],[35.80106,-78.67604,258],[35.80106,-78.67629,261],[35.80104,-78.67924,264],[35.80103,-78.68,267],[35.80104,-78.68036,270],[35.80107,-78.68216,273],[35.8011,-78.68291,276],[35.80113,-78.6838,279],[35.80126,-78.685,282],[35.80141,-78.68582,285],[35.80186,-78.68734,288],[35.80248,-78.68933,291],[35.80306,-78.69122,294],[35.8035,-78.69214,297],[35.8038,-78.69268,300],[35.80398,-78.69313,303],[35.80417,-78.69379,306],[35.80428,-78.69459,309],[35.80423,-78.69569,312],[35.80406,-78.69664,315],[35.80399,-78.69758,318],[35.80397,-78.69986,321],[35.80398,-78.70447,324],[35.80429,-78.70998,327],[35.80473,-78.71334,330],[35.80517,-78.71558,333],[35.80619,-78.71933,336],[35.80743,-78.7226,339],[35.80892,-78.72559,342],[35.81026,-78.72778,345],[35.81192,-78.7302,348],[35.81391,-78.73306,351],[35.81574,-78.73565,354],[35.81709,-78.73753,357],[35.81788,-78.73868,359],[35.81825,-78.73922,360],[35.81911,-78.74062,363],[35.82168,-78.7453,366],[35.8254,-78.75198,369],[35.82693,-78.75472,372],[35.82972,-78.75974,375],[35.83165,-78.76331,378],[35.83299,-78.76597,381],[35.83492,-78.77024,384],[35.83917,-78.77939,387],[35.83965,-78.78029,390],[35.84176,-78.78421,393],[35.84436,-78.78892,396],[35.84629,-78.79245,399],[35.85052,-78.79877,402],[35.85434,-78.80422,405],[35.85856,-78.81053,408],[35.86385,-78.81822,411],[35.86582,-78.82098,414],[35.86796,-78.82416,417],[35.86981,-78.82685,420],[35.87135,-78.8289,423],[35.87273,-78.83047,426],[35.87358,-78.8314,429],[35.8743,-78.83212,432],[35.87555,-78.8333,435],[35.87636,-78.83401,438],[35.88015,-78.83759,441],[35.88211,-78.83941,444],[35.88441,-78.84163,447],[35.88816,-78.84518,450],[35.88923,-78.84635,453],[35.89061,-78.84824,456],[35.89132,-78.84937,459],[35.89186,-78.85041,462],[35.89237,-78.85156,465],[35.89287,-78.85288,468],[35.89318,-78.85388,471],[35.89358,-78.85553,474],[35.89408,-78.85787,477],[35.89448,-78.85958,480],[35.89518,-78.86165,483],[35.89612,-78.86371,486],[35.89817,-78.86729,489],[35.8994,-78.86914,492],[35.89989,-78.86968,495],[35.90043,-78.87014,498],[35.90102,-78.87049,501],[35.90165,-78.87073,504],[35.9023,-78.87087,507],[35.90296,-78.8709,510],[35.90362,-78.87082,513],[35.90426,-78.87063,516],[35.90487,-78.87033,519],[35.90545,-78.86995,522],[35.90709,-78.86842,525],[35.90823,-78.86738,528],[35.90941,-78.8664,531],[35.91063,-78.86549,534],[35.91235,-78.86448,537],[35.91367,-78.86384,540],[35.91576,-78.86299,543],[35.91963,-78.86142,546],[35.92066,-78.86108,549],[35.92164,-78.86084,552],[35.92783,-78.85954,555],[35.93135,-78.85882,558],[35.93238,-78.85865,561],[35.93342,-78.85855,564],[35.93441,-78.85852,567],[35.9354,-78.85855,570],[35.93639,-78.85864,573],[35.93739,-78.85878,576],[35.93836,-78.85898,579],[35.93933,-78.85924,582],[35.94018,-78.85952,585],[35.94112,-78.85989,588],[35.94205,-78.8603,591],[35.94296,-78.86078,594],[35.94385,-78.8613,597],[35.94502,-78.86205,600],[35.94592,-78.86256,603],[35.94685,-78.86299,606],[35.94779,-78.86336,609],[35.94874,-78.86364,612],[35.94971,-78.86386,615],[35.95069,-78.864,618],[35.95168,-78.86405,621],[35.95291,-78.86403,624],[35.95494,-78.86396,627],[35.9566,-78.864,630],[35.95826,-78.86413,633],[35.9599,-78.86436,636],[35.96262,-78.86495,639],[35.96316,-78.86506,640],[35.96423,-78.86528,642],[35.96505,-78.8654,645],[35.96586,-78.86561,648],[35.96664,-78.86592,651],[35.96738,-78.86634,654],[35.96878,-78.86739,657],[35.97023,-78.86845,660],[35.97251,-78.87023,663],[35.97321,-78.87083,666],[35.97383,-78.87144,669],[35.97443,-78.87214,672],[35.97519,-78.87323,675],[35.97577,-78.87423,678],[35.97627,-78.8753,681],[35.97881,-78.88165,684],[35.98007,-78.8848,687],[35.98097,-78.88702,690],[35.98201,-78.88966,693],[35.98253,-78.8909,696],[35.98316,-78.89204,699],[35.98358,-78.89266,702],[35.98424,-78.89343,705],[35.98565,-78.89479,708],[35.98723,-78.89631,711],[35.98771,-78.89693,714],[35.98837,-78.89777,717],[35.98868,-78.89821,720],[35.98911,-78.89895,723],[35.98931,-78.8994,726],[35.98976,-78.90074,729],[35.98986,-78.90108,732],[35.99033,-78.90079,735],[35.99092,-78.90041,738],[35.9912,-78.90023,741],[35.99195,-78.89973,744],[35.99251,-78.89936,747],[35.9927,-78.89924,750],[35.99308,-78.89896,753],[35.99337,-78.89871,756],[35.99384,-78.89838,759],[35.99417,-78.89844,762],[35.99405,-78.89856,764]];          // [lat, lng, originalShapeIndex], every 3rd point
+const START = { lat: 35.7796, lng: -78.6382 };
+const DEST  = { lat: 35.9940, lng: -78.8986, name: 'Downtown Durham' };
+const TRIP_MINUTES = 31;
+const STEPS = [                        // testdata/expected/m0-raleigh-durham.txt
+  'Head east on East Morgan Street',
+  'Turn left onto South Wilmington Street',
+  'Turn left onto East Edenton Street',
+  'Turn right onto North McDowell Street',
+  'Take the exit toward I-40 West onto Wade Avenue',
+  'Keep left onto I-40 West',
+  'Take exit 279B toward Downtown Durham onto I-885 North',
+  'Keep left at exit 9 onto NC-147 North',
+  'Take exit 3B onto Jackie Robinson Drive',
+  'Turn right onto South Roxboro Street',
+  'Left, then a quick left',
+  'Arrive at Downtown Durham',
+];
+// Overview legs per 03 §4.6 (major = at least 10% of 24.6 mi; minor segments merged into neighbors).
+const LEGS = [
+  { road: 'Wade Avenue',   miles: 7, entry: 'Exit toward I-40 West',            from: 0,   to: 359, color: '#0072B2' },
+  { road: 'I-40 West',     miles: 9, entry: 'Keep left onto I-40 West',         from: 359, to: 489, color: '#E69F00' },
+  { road: 'I-885 North',   miles: 5, entry: 'Exit 279B toward Downtown Durham', from: 489, to: 640, color: '#009E73' },
+  { road: 'NC-147 North',  miles: 3, entry: 'Keep left at exit 9',              from: 640, to: 764, color: '#CC79A7' },
+];
+const SUMMARY = 'Wade Avenue for 7 miles, then I-40 West for 9 miles, then I-885 North for 5 miles, then NC-147 North.';
+const CITIES = [
+  ['Raleigh', 35.7796, -78.6382], ['Durham', 35.9940, -78.8986], ['Cary', 35.7915, -78.7811],
+  ['Chapel Hill', 35.9132, -79.0558], ['Morrisville', 35.8235, -78.8256], ['Garner', 35.7113, -78.6142],
+  ['Wake Forest', 35.9799, -78.5097], ['Apex', 35.7327, -78.8503], ['Hillsborough', 36.0754, -79.0997],
+];
+
+// ------------------------------------------------------------------ geometry (03 §5.0)
+const R = 6371000, LAT0 = 35.88, LNG0 = -78.77, COS0 = Math.cos(LAT0 * Math.PI / 180);
+const toM = p => ({ x: R * COS0 * (p.lng - LNG0) * Math.PI / 180, y: R * (p.lat - LAT0) * Math.PI / 180 });
+const fromM = m => ({ lat: LAT0 + m.y / R * 180 / Math.PI, lng: LNG0 + m.x / (R * COS0) * 180 / Math.PI });
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const routeM = ROUTE.map(([lat, lng]) => toM({ lat, lng }));
+const lineLen = l => l.reduce((s, p, i) => i ? s + dist(l[i - 1], p) : 0, 0);
+const ROUTE_LEN = lineLen(routeM);
+
+function segDist(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+  const t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0;
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+function lineDist(p, l) { let m = Infinity; for (let i = 1; i < l.length; i++) m = Math.min(m, segDist(p, l[i - 1], l[i])); return m; }
+function resample(l, step) {
+  const out = [l[0]]; let carry = 0;
+  for (let i = 1; i < l.length; i++) {
+    const a = l[i - 1], b = l[i], d = dist(a, b); let t = step - carry;
+    while (t <= d) { out.push({ x: a.x + (b.x - a.x) * t / d, y: a.y + (b.y - a.y) * t / d }); t += step; }
+    carry = d - (t - step);
+  }
+  return out;
+}
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+function compass(from, to) {
+  const b = (Math.atan2(to.x - from.x, to.y - from.y) * 180 / Math.PI + 360) % 360;
+  return COMPASS[Math.round(b / 45) % 8];
+}
+
+// 03 §5.1
+function scorePin(pin) {
+  const p = toM(pin), d = toM(DEST), s = toM(START);
+  const error = dist(p, d), ratio = error / dist(s, d);
+  const verdict = (ratio < 0.15 || error < 300) ? 'CLOSE' : ratio < 0.35 ? 'ROUGHLY' : 'WAY_OFF';
+  return { verdict, error, dir: compass(p, d) };
+}
+// 03 §5.2 symmetric mean distance
+function scoreTrace(trace) {
+  const step = Math.max(10, ROUTE_LEN / 200);
+  const rt = resample(routeM, step), tr = resample(trace, step);
+  const a = tr.reduce((s, p) => s + lineDist(p, routeM), 0) / tr.length;
+  const b = rt.reduce((s, p) => s + lineDist(p, trace), 0) / rt.length;
+  const d = (a + b) / 2, ratio = d / ROUTE_LEN;
+  const verdict = (ratio < 0.03 || d < 200) ? 'CLOSE' : ratio < 0.08 ? 'ROUGHLY' : 'WAY_OFF';
+  return { verdict, d, ratio };
+}
+const VERDICT_TEXT = { CLOSE: 'Close', ROUGHLY: 'Roughly', WAY_OFF: 'Way off' };
+
+// ------------------------------------------------------------------ map rendering
+const W = 366, H = 500;
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+/** A view fits a set of points (meters) into the svg's size, padded by `pad` (fraction). */
+function makeView(svg, ptsM, pad, jitter = 0) {
+  const r = svg.getBoundingClientRect();
+  const w = r.width || W, h = r.height || H;
+  let minX = Math.min(...ptsM.map(p => p.x)), maxX = Math.max(...ptsM.map(p => p.x));
+  let minY = Math.min(...ptsM.map(p => p.y)), maxY = Math.max(...ptsM.map(p => p.y));
+  let cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const spanX = (maxX - minX) * (1 + pad) || 1000, spanY = (maxY - minY) * (1 + pad) || 1000;
+  const mPerPx = Math.max(spanX / w, spanY / h);
+  cx += (Math.random() * 2 - 1) * jitter * w * mPerPx;
+  cy += (Math.random() * 2 - 1) * jitter * h * mPerPx;
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  return {
+    w, h,
+    px: m => [w / 2 + (m.x - cx) / mPerPx, h / 2 - (m.y - cy) / mPerPx],
+    m: (x, y) => ({ x: cx + (x - w / 2) * mPerPx, y: cy - (y - h / 2) * mPerPx }),
+  };
+}
+function drawBase(svg, v) {
+  svg.innerHTML = '';
+  el('rect', { x: 0, y: 0, width: v.w, height: v.h, fill: '#eef0ea' }, svg);
+  const g = el('g', { stroke: '#e2e5dc', 'stroke-width': 1 }, svg);
+  for (let x = 0; x < v.w; x += 46) el('line', { x1: x, y1: 0, x2: x, y2: v.h }, g);
+  for (let y = 0; y < v.h; y += 46) el('line', { x1: 0, y1: y, x2: v.w, y2: y }, g);
+  for (const [name, lat, lng] of CITIES) {
+    const [x, y] = v.px(toM({ lat, lng }));
+    if (x < -40 || x > v.w + 40 || y < -20 || y > v.h + 20) continue;
+    el('circle', { cx: x, cy: y, r: 3, fill: '#9aa0a6' }, svg);
+    const t = el('text', { x: x + 6, y: y + 4, 'font-size': 12, fill: '#7b828a', 'font-weight': 600,
+      'letter-spacing': '.04em', 'font-family': 'system-ui, sans-serif' }, svg);
+    t.textContent = name.toUpperCase();
+  }
+  const note = el('text', { x: 8, y: v.h - 8, 'font-size': 10, fill: '#a4a9ae', 'font-family': 'system-ui, sans-serif' }, svg);
+  note.textContent = 'map placeholder';
+}
+function polyline(svg, v, ptsM, attrs) {
+  return el('polyline', Object.assign({ points: ptsM.map(p => v.px(p).join(',')).join(' '), fill: 'none',
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, attrs), svg);
+}
+function marker(svg, v, p, kind) {
+  const [x, y] = v.px(toM(p));
+  if (kind === 'start') {
+    el('circle', { cx: x, cy: y, r: 9, fill: '#0072B2', 'fill-opacity': .18 }, svg);
+    el('circle', { cx: x, cy: y, r: 6, fill: '#0072B2', stroke: '#fff', 'stroke-width': 2.5 }, svg);
+  } else {
+    const color = kind === 'dest' ? '#1b1d21' : '#D55E00';
+    el('path', { d: `M${x},${y} c-2,-7 -10,-11 -10,-19 a10,10 0 1 1 20,0 c0,8 -8,12 -10,19z`, fill: color, stroke: '#fff', 'stroke-width': 2 }, svg);
+    el('circle', { cx: x, cy: y - 19, r: 3.5, fill: '#fff' }, svg);
+  }
+}
+function label(svg, x, y, text, color) {
+  const t = el('text', { x, y, 'font-size': 15, 'font-weight': 800, fill: color, stroke: '#fff', 'stroke-width': 4,
+    'paint-order': 'stroke', 'text-anchor': 'middle', 'font-family': 'system-ui, sans-serif' }, svg);
+  t.textContent = text;
+}
+const legPts = leg => ROUTE.map((r, i) => [r, routeM[i]]).filter(([r]) => r[2] >= leg.from && r[2] <= leg.to).map(x => x[1]);
+
+// ------------------------------------------------------------------ state
+const S = { screen: 'home', mode: 'pinTrace', defaultMode: 'pinTrace', voice: true, pin: null, strokes: [],
+            step: 0, offRoute: 0, reroutes: 0, outcome: null, pinResult: null, traceResult: null, autoTimer: null,
+            handedOff: false, madeIt: null, startedAt: null, createdAt: null };
+const NAMES = { home: 'Home / search', settings: 'Settings', pin: '2 · Pin the destination', pinfb: '3 · Pin feedback',
+  trace: '4 · Trace the route', tracefb: '5 · Trace feedback', overview: '6 · Overview', drive: '7 · Drive',
+  offroute: '8 · Off route', arrived: 'Arrived', handoff: 'Google Maps (hand-off)', rating: '9 · How did you do?', done: 'Saved' };
+
+function go(name) {
+  S.screen = name;
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === 's-' + name));
+  const dark = ['drive', 'arrived'].includes(name);
+  document.getElementById('status').style.color = dark ? '#fff' : (name === 'offroute' ? '#1b1300' : '#1b1d21');
+  document.getElementById('screenName').textContent = NAMES[name];
+  ({ pin: drawPin, pinfb: drawPinFb, trace: drawTrace, tracefb: drawTraceFb, overview: drawOverview }[name] || (() => {}))();
+  renderSim();
+}
+
+function arriveAt() {
+  const t = new Date(Date.now() + (TRIP_MINUTES - Math.min(S.step, 11) * 2.5) * 60000);
+  return t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+function refreshText() {
+  document.querySelectorAll('.destName').forEach(e => e.textContent = DEST.name);
+  document.querySelectorAll('.arriveAt').forEach(e => e.textContent = arriveAt());
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function speak(text) {
+  if (!S.voice) return;
+  try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); } catch (e) {}
+}
+function syncVoice() {
+  document.getElementById('voiceSetting').checked = S.voice;
+  document.getElementById('voicePanel').checked = S.voice;
+}
+
+// ------------------------------------------------------------------ home
+function onSearch() {
+  const q = document.getElementById('q').value.trim();
+  const box = document.getElementById('results');
+  document.getElementById('hint').style.display = q.length >= 3 ? 'none' : '';
+  box.innerHTML = q.length >= 3
+    ? `<div class="result" onclick="pickResult()"><b>Downtown Durham</b><span class="sub">Durham, NC · 25 mi</span></div>`
+    : '';
+}
+function pickResult() {
+  S.createdAt = Date.now();
+  document.querySelectorAll('.choice').forEach(c => c.classList.toggle('default', c.dataset.mode === S.defaultMode));
+  document.getElementById('sheetWrap').style.display = '';
+}
+function closeSheet() { document.getElementById('sheetWrap').style.display = 'none'; }
+function startMode(mode) {
+  S.mode = mode; closeSheet();
+  go(mode === 'pinTrace' ? 'pin' : mode === 'trace' ? 'trace' : 'overview');
+}
+
+// ------------------------------------------------------------------ pin
+let pinView = null;
+function drawPin() {
+  const svg = document.getElementById('pinMap');
+  if (!pinView) pinView = makeView(svg, [toM(START), toM(DEST)], 1.5, 0.15);   // 2.5x box, jittered
+  drawBase(svg, pinView);
+  marker(svg, pinView, START, 'start');
+  if (S.pin) marker(svg, pinView, S.pin, 'pin');
+  document.getElementById('pinCheck').disabled = !S.pin;
+  let down = false;
+  const place = e => { const pt = svgPoint(svg, e); S.pin = fromM(pinView.m(pt.x, pt.y)); drawPin(); };
+  svg.onpointerdown = e => { down = true; svg.setPointerCapture(e.pointerId); place(e); };
+  svg.onpointermove = e => { if (down) place(e); };
+  svg.onpointerup = () => { down = false; };
+}
+function svgPoint(svg, e) {
+  const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+  return p.matrixTransform(svg.getScreenCTM().inverse());
+}
+function checkPin() {
+  S.pinResult = scorePin(S.pin);
+  const r = S.pinResult;
+  const v = document.getElementById('pinVerdict');
+  v.textContent = VERDICT_TEXT[r.verdict]; v.className = 'verdict v-' + r.verdict;
+  document.getElementById('pinSentence').textContent =
+    `It’s ${r.verdict === 'WAY_OFF' ? '' : 'a bit '}further ${r.dir} than you guessed.`;
+  go('pinfb');
+}
+function drawPinFb() {
+  const svg = document.getElementById('pinFbMap');
+  const v = makeView(svg, [toM(START), toM(DEST), toM(S.pin)], 0.5);
+  drawBase(svg, v);
+  polyline(svg, v, [toM(S.pin), toM(DEST)], { stroke: '#1b1d21', 'stroke-width': 2, 'stroke-dasharray': '6 6' });
+  marker(svg, v, START, 'start'); marker(svg, v, S.pin, 'pin'); marker(svg, v, DEST, 'dest');
+}
+function afterPin(skipped) { if (skipped) { S.pin = null; S.pinResult = null; } afterPinFeedback(); }
+function afterPinFeedback() { go(S.mode === 'pinTrace' ? 'trace' : 'overview'); }
+
+// ------------------------------------------------------------------ trace
+let traceView = null;
+function drawTrace() {
+  const svg = document.getElementById('traceMap');
+  if (!traceView) traceView = makeView(svg, [toM(START), toM(DEST)], 0.6);
+  drawBase(svg, traceView);
+  marker(svg, traceView, START, 'start'); marker(svg, traceView, DEST, 'dest');
+  for (const s of S.strokes) if (s.length > 1) polyline(svg, traceView, s, { stroke: '#D55E00', 'stroke-width': 5, 'stroke-opacity': .8 });
+  document.getElementById('traceCheck').disabled = !S.strokes.some(s => s.length > 1);
+  let cur = null;
+  svg.onpointerdown = e => { svg.setPointerCapture(e.pointerId); const p = svgPoint(svg, e); cur = [traceView.m(p.x, p.y)]; S.strokes.push(cur); };
+  svg.onpointermove = e => {
+    if (!cur) return;
+    const p = svgPoint(svg, e); cur.push(traceView.m(p.x, p.y));
+    const last = svg.querySelector('polyline.live') || el('polyline', { class: 'live', fill: 'none', stroke: '#D55E00',
+      'stroke-width': 5, 'stroke-opacity': .8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+    last.setAttribute('points', cur.map(m => traceView.px(m).join(',')).join(' '));
+  };
+  svg.onpointerup = () => { cur = null; drawTrace(); };
+}
+function undoStroke() { S.strokes.pop(); drawTrace(); }
+function clearStrokes() { S.strokes = []; drawTrace(); }
+function checkTrace() {
+  const line = S.strokes.filter(s => s.length > 1).flat();     // strokes joined in order
+  S.traceResult = scoreTrace(line);
+  const v = document.getElementById('traceVerdict');
+  v.textContent = VERDICT_TEXT[S.traceResult.verdict]; v.className = 'verdict v-' + S.traceResult.verdict;
+  go('tracefb');
+}
+function drawTraceFb() {
+  const svg = document.getElementById('traceFbMap');
+  const line = S.strokes.filter(s => s.length > 1).flat();
+  const v = makeView(svg, routeM.concat(line), 0.25);
+  drawBase(svg, v);
+  polyline(svg, v, routeM, { stroke: '#0072B2', 'stroke-width': 6 });
+  for (const s of S.strokes) if (s.length > 1) polyline(svg, v, s, { stroke: '#D55E00', 'stroke-width': 6, 'stroke-opacity': .55 });
+  marker(svg, v, START, 'start'); marker(svg, v, DEST, 'dest');
+}
+function afterTrace(skipped) { if (skipped) { S.strokes = []; S.traceResult = null; } go('overview'); }
+
+// ------------------------------------------------------------------ overview
+let selLeg = -1;
+function drawOverview() {
+  refreshText();
+  document.getElementById('ovArrive').textContent = `${TRIP_MINUTES} min · arrive ${arriveAt()}`;
+  document.getElementById('summary').textContent = SUMMARY;
+  const svg = document.getElementById('ovMap');
+  const v = makeView(svg, routeM, 0.35);
+  drawBase(svg, v);
+  LEGS.forEach((leg, i) => {
+    const pts = legPts(leg);
+    polyline(svg, v, pts, { stroke: leg.color, 'stroke-width': selLeg === i ? 10 : 7, 'stroke-opacity': selLeg < 0 || selLeg === i ? 1 : .35 });
+  });
+  LEGS.forEach((leg, i) => {
+    const pts = legPts(leg), mid = pts[Math.floor(pts.length / 2)];
+    const [x, y] = v.px(mid);
+    const dx = [10, 0, 0, 62][i], dy = [-16, -14, -14, 4][i];   // hand-placed offsets so labels clear the line
+    const half = leg.road.length * 4.6 + 6;                     // rough half-width of the label
+    label(svg, Math.max(half, Math.min(v.w - half, x + dx)), Math.max(18, Math.min(v.h - 8, y + dy)), leg.road, leg.color);
+  });
+  marker(svg, v, START, 'start'); marker(svg, v, DEST, 'dest');
+  document.getElementById('legList').innerHTML = LEGS.map((leg, i) =>
+    `<div class="leg ${selLeg === i ? 'sel' : ''}" onclick="selLeg = selLeg === ${i} ? -1 : ${i}; drawOverview()">
+       <div class="sw" style="background:${leg.color}"></div>
+       <div><b>${leg.road}</b><span>${leg.entry}</span></div><div class="d">${leg.miles} mi</div></div>`).join('');
+}
+
+// ------------------------------------------------------------------ drive
+function startDrive() {
+  S.startedAt = Date.now(); S.step = 0; S.outcome = null; S.handedOff = false;
+  refreshText(); showInstruction(true); go('drive');
+}
+function showInstruction(speakIt) {
+  const e = document.getElementById('instr');
+  e.style.opacity = 0;
+  setTimeout(() => { e.textContent = STEPS[S.step]; e.style.opacity = 1; refreshText(); }, 180);
+  if (speakIt) speak(STEPS[S.step]);
+}
+function nextStep() {
+  if (S.step >= STEPS.length - 2) { arrive(); return; }
+  S.step++; showInstruction(true); renderSim();
+}
+function arrive() { S.outcome = 'ARRIVED'; speak('You’ve arrived'); go('arrived'); setTimeout(() => S.screen === 'arrived' && go('rating'), 4000); }
+function leaveRoute() {
+  S.offRoute++; speak('You’re off route.'); go('offroute');
+  let left = 20; clearInterval(S.autoTimer);
+  S.autoTimer = setInterval(() => {
+    left--; const t = document.getElementById('autoLeft'); if (t) t.textContent = left;
+    if (left <= 0) findMyWay();
+  }, 1000);
+}
+function backOnRoute() { clearInterval(S.autoTimer); go('drive'); }
+function findMyWay() {
+  clearInterval(S.autoTimer); S.reroutes++;
+  // Real app: new route from the current position, simplified, first real action spoken. Mocked as the next step.
+  if (S.step < STEPS.length - 2) S.step++;
+  showInstruction(true); go('drive');
+}
+function handOff(from) {
+  clearInterval(S.autoTimer); S.outcome = 'HANDED_OFF'; S.handedOff = true;
+  if (!S.startedAt) S.startedAt = Date.now();
+  go('handoff');
+}
+function endTrip() { S.outcome = 'ENDED_EARLY'; go('rating'); }
+
+// ------------------------------------------------------------------ rating
+function madeIt(btn, yes) {
+  S.madeIt = yes;
+  btn.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b === btn));
+}
+function rate(r) {
+  const rec = {
+    id: 'mock-' + (S.createdAt || Date.now()), createdAt: S.createdAt, startedAt: S.startedAt, endedAt: Date.now(),
+    destName: DEST.name, destLat: DEST.lat, destLng: DEST.lng,
+    pinVerdict: S.pinResult?.verdict ?? null, pinErrorMeters: S.pinResult ? Math.round(S.pinResult.error) : null,
+    traceVerdict: S.traceResult?.verdict ?? null, traceRatio: S.traceResult ? +S.traceResult.ratio.toFixed(4) : null,
+    outcome: S.outcome, rating: r, offRouteCount: S.offRoute, rerouteCount: S.reroutes,
+  };
+  document.getElementById('record').textContent = JSON.stringify(rec, null, 2);
+  document.getElementById('recordBox').style.display = '';
+  go('done');
+}
+
+// ------------------------------------------------------------------ simulator panel
+function renderSim() {
+  const sim = document.getElementById('sim');
+  const scoreLine = r => r ? `<div class="muted">Logged: ${r.verdict}${r.d !== undefined ? `, d = ${Math.round(r.d)} m, ratio = ${r.ratio.toFixed(3)}` : `, error = ${Math.round(r.error)} m`}</div>` : '';
+  const html = {
+    home: `<div class="muted">Type at least 3 letters in “Where to?”, pick the result, then choose an activity. The gear opens settings.</div>`,
+    settings: `<div class="muted">Voice on/off and the default activity (it’s highlighted in the choice sheet).</div>`,
+    pin: `<div class="muted">Tap or drag on the map to place your guess. The view is the start/destination box expanded 2.5× with a random offset, so the destination isn’t simply in the middle.</div>`,
+    pinfb: scoreLine(S.pinResult) + `<div class="muted">Close &lt; 15% of the trip’s straight-line distance (or &lt; 300 m), Roughly &lt; 35%.</div>`,
+    trace: `<div class="muted">Draw with the mouse or a finger. Several strokes are joined in order. No snapping to roads.</div>`,
+    tracefb: scoreLine(S.traceResult) + `<div class="muted">Symmetric mean distance ÷ route length: Close &lt; 3% (or &lt; 200 m), Roughly &lt; 8%.</div>`,
+    overview: `<div class="muted">Tap a leg in the list to highlight it.</div>`,
+    drive: `<div class="muted">Instruction ${S.step + 1} of ${STEPS.length}. The app advances 30 m past each maneuver; here you do it by hand.</div>
+            <button class="primary" onclick="nextStep()">Pass the maneuver</button>
+            <button onclick="leaveRoute()">Leave the route</button>
+            <button onclick="arrive()">Arrive</button>`,
+    offroute: `<div class="muted">Spoken once: “You’re off route.” Auto-reroute in <b id="autoLeft">20</b> s if nothing is tapped (shown here only, not to the driver).</div>
+               <button onclick="backOnRoute()">Get back on route by myself</button>`,
+    arrived: `<div class="muted">Goes to the rating after a few seconds, or tap.</div>`,
+    handoff: `<div class="muted">Stand-in for Google Maps. The real app sends <code>google.navigation:q=lat,lng&amp;mode=d</code>.</div>`,
+    rating: `<div class="muted">${S.handedOff ? 'After a hand-off this also asks “Did you make it?”' : 'One tap, then done.'}</div>`,
+    done: `<div class="muted">Stored locally in the prototype; shown here as JSON.</div>`,
+  }[S.screen];
+  sim.innerHTML = html || '';
+  document.getElementById('madeItBlock').style.display = S.handedOff ? '' : 'none';
+}
+
+// ------------------------------------------------------------------ navigation helpers
+function restart() {
+  clearInterval(S.autoTimer);
+  Object.assign(S, { pin: null, strokes: [], step: 0, offRoute: 0, reroutes: 0, outcome: null, pinResult: null,
+    traceResult: null, handedOff: false, madeIt: null, startedAt: null, createdAt: null });
+  pinView = null; traceView = null; selLeg = -1;
+  document.getElementById('q').value = ''; onSearch(); closeSheet();
+  document.querySelectorAll('.toggle button').forEach(b => b.classList.remove('sel'));
+  document.getElementById('recordBox').style.display = 'none';
+  go('home');
+}
+function jump(name) {
+  if (name === 'drive') return startDrive();
+  if (name === 'offroute') { if (!S.startedAt) startDrive(); return leaveRoute(); }
+  if (name === 'pin' || name === 'trace') S.mode = 'pinTrace';
+  go(name);
+}
+
+refreshText();
+go('home');
+</script>
+</body>
+</html>
