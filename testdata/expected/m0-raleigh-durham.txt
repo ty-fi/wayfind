@@ -1,0 +1,25 @@
+# m0-raleigh-durham: 13 maneuvers -> 12 steps, 1 unnamed
+ 1. Head east on East Morgan Street
+      m1 · 0.00 mi
+ 2. Turn left onto South Wilmington Street
+      m2 · 0.11 mi
+ 3. Turn left onto East Edenton Street
+      m3 · 0.20 mi
+ 4. Turn right onto North McDowell Street
+      m4 · 0.87 mi
+ 5. Take the exit toward I-40 West onto Wade Avenue
+      m5 · 6.25 mi
+ 6. Keep left onto I-40 West
+      m6 · 9.20 mi
+ 7. Take exit 279B toward Downtown Durham onto I-885 North
+      m7 · 4.77 mi
+ 8. Keep left at exit 9 onto NC-147 North
+      m8 · 2.60 mi
+ 9. Take exit 3B onto Jackie Robinson Drive
+      m9 · 0.26 mi
+10. Turn right onto South Roxboro Street
+      m10 · 0.33 mi
+11. Left, then a quick left
+      m11-12 · 0.03 mi · UNNAMED
+12. Arrive at downtown Durham
+      m13 · 0.00 mi

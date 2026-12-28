@@ -1,0 +1,3 @@
+# Test corpus (docs/03-implementation.md §8). Tab-separated:
+# name	category (known|random|smoke)	start lat,lng	destination lat,lng	destination name
+m0-raleigh-durham	smoke	35.7796,-78.6382	35.9940,-78.8986	downtown Durham

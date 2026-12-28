@@ -10,7 +10,8 @@ import java.io.File
 
 /**
  * M0 smoke test (03 §9): the Stadia key works and a real route comes back.
- * Prints the raw maneuvers and saves the response to testdata/routes/.
+ * Prints the raw maneuvers and saves the response to testdata/routes/ if not already there
+ * (the saved copy is part of the corpus, so it isn't overwritten).
  * Skipped when no key is configured (local.properties `stadia.apiKey` or STADIA_API_KEY).
  * Costs ~20 Stadia credits per run.
  */
@@ -48,7 +49,8 @@ class StadiaLiveTest {
         route.maneuvers.forEach { assertTrue(it.endShapeIndex < route.shape.size) }
 
         System.getProperty("wayfind.testdata")?.let { dir ->
-            File(dir, "routes/m0-raleigh-durham.json").apply { parentFile.mkdirs() }.writeText(raw)
+            val file = File(dir, "routes/m0-raleigh-durham.json")
+            if (!file.exists()) file.apply { parentFile.mkdirs() }.writeText(raw)
         }
     }
 }

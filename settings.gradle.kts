@@ -19,3 +19,4 @@ rootProject.name = "wayfind"
 include(":app")
 include(":core-model")
 include(":core-routing")
+include(":core-steps")

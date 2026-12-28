@@ -13,6 +13,7 @@
 | Platform | **Native Android, Kotlin** | Single developer on Android; needs background GPS and text-to-speech, both clean natively | Flutter (cross-platform, but a full rewrite later anyway); web PWA (earlier plan; can’t track location in the background) |
 | iOS later | **Kotlin Multiplatform** for shared logic, new UI | Keeps the step rules and geometry code | Flutter rewrite |
 | Instruction text | **Rules and templates, no LLM** | Predictable, testable, never invents a road | LLM-generated instructions |
+| Road name shown | **First name Valhalla gives**; at turns the name at the transition point; at exits and forks the sign’s branch text (2026-12-27) | Valhalla already orders names the way signs read (route number first on highways, street name first on streets); simpler than ranking | Rank by road class (Interstate > US > state > street) |
 | Drive screen | **One instruction at a time**, large type, spoken once, plus destination and arrival time | A list in big type still means reading while driving | Full list of steps in large type |
 | Distance to next step | **Never shown** | Anchors attention to the road and signs, not a countdown | Distance countdown |
 | Landmarks (“until you cross the river”) | **Deferred** | Feasible by intersecting the route with rivers and railways in OSM, but road names and signs cover most needs | — |
@@ -29,7 +30,7 @@
 2. **Off-route buttons while moving.** Two large buttons are the right design, but tapping anything while driving is still a distraction. Options: voice commands (“find my way” / “Google Maps”), the 20-second automatic reroute already in the spec, or both. Decide after the first passenger tests.
 3. **Context line on the drive screen.** On a 40-mile highway leg, the screen shows the *next* action the whole time. Would a small “On I-95 North” line under it help or add clutter?
 4. **Should voice repeat?** Currently spoken once per step. A long leg might warrant one reminder shortly before the exit, but that requires distance-based timing, which the design avoids. Possibly tie it to the upcoming exit’s sign position instead.
-5. **Thresholds.** Every number (100 m off-route, 10 s, 150 m jog, 3% / 8% trace ratio, 15% / 35% pin ratio) is a starting point. Tune with the test corpus and real traces.
+5. **Thresholds.** Every number (100 m off-route, 10 s, 150 m jog, 1.5 km ramp limit for exit collapsing, 3% / 8% trace ratio, 15% / 35% pin ratio) is a starting point. Tune with the test corpus and real traces.
 6. **Unnamed roads.** How often does OSM data in the test area produce steps with no usable name? If often, landmarks may need to come sooner.
 7. **Map style.** Which Stadia base style works best with labels stripped, and how much of the label filtering survives style updates.
 8. **When to go on-device.** What would trigger moving routing to the phone: more testers, an iPhone version, or a commercial plan?
