@@ -27,7 +27,13 @@ A native Android app (Kotlin) on OpenStreetMap data via Stadia Maps: optionally 
 
 ## Clickable mockup
 
-`mockup/index.html` is a self-contained, offline click-through of every screen in `02`, using the real Raleigh → Durham route and its simplified instructions. Open it in any browser. Pin and trace are scored with the §5 rules; the map is a placeholder.
+**Live: https://ty-fi.github.io/wayfind/**
+
+`mockup/index.html` is a self-contained click-through of every screen in `02`, using the real Raleigh → Durham route and its simplified instructions. Pin and trace are scored with the §5 rules. The basemap is Stadia’s Alidade Smooth style with labels reduced as in §3.4.
+
+- **Publishing:** pushing changes under `mockup/` to `main` deploys it to GitHub Pages (`.github/workflows/pages.yml`).
+- **Basemap auth:** Stadia domain authentication, so there is no API key in the page. `ty-fi.github.io` must be registered in the Stadia dashboard. Locally, serve it over `localhost` (e.g. `python3 -m http.server -d mockup`), which Stadia allows without a key.
+- **Fallback:** if the map can’t load (opened as a file, offline, or an unregistered domain), it shows a placeholder grid, and the side panel says why.
 
 ## Building
 

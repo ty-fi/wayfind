@@ -8,8 +8,13 @@
   Wayfind clickable mockup (level 1: no network, one hard-coded trip).
   Route geometry and instructions come from testdata/routes/m0-raleigh-durham.json and
   testdata/expected/m0-raleigh-durham.txt. Pin and trace scoring follow docs/03 §5.
-  The map is a placeholder: the app uses a Stadia map with minor labels removed.
+  Basemap: Stadia (domain auth, no key in this file), labels reduced per 03 §3.4; falls back
+  to a placeholder grid when the map can't load.
 -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.css"
+      integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl.js"
+        integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin="anonymous"></script>
 <style>
   body { margin: 0; font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
          background: var(--background, #fff); color: var(--foreground, #171717); }
@@ -71,7 +76,10 @@
 
   /* maps */
   .map { flex: 1; position: relative; min-height: 0; }
-  .map svg { width: 100%; height: 100%; display: block; touch-action: none; }
+  .map svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .map svg.overlay { pointer-events: none; }
+  .map .ml { position: absolute; inset: 0; }
+  .map .maplibregl-ctrl-attrib { font-size: 10px; }
   .prompt { padding: 8px 20px 10px; font-size: 18px; font-weight: 600; }
   .verdict { font-size: 30px; font-weight: 800; margin: 2px 0; }
   .v-CLOSE { color: #00845a; } .v-ROUGHLY { color: #b26b00; } .v-WAY_OFF { color: #c0392b; }
@@ -177,6 +185,7 @@
     <div class="tools">
       <button class="btn light" onclick="undoStroke()">Undo</button>
       <button class="btn light" onclick="clearStrokes()">Clear</button>
+      <button class="btn light" id="moveBtn" style="display:none" onclick="toggleMove()">Move map</button>
       <button class="btn" id="traceCheck" disabled onclick="checkTrace()">Check</button>
     </div>
   </div>
@@ -267,7 +276,8 @@
 <div class="panel">
   <section>
     <h2>Wayfind clickable mockup</h2>
-    <div class="muted">One hard-coded trip: downtown Raleigh → downtown Durham (real route and simplified instructions from the corpus). The map is a placeholder; the app uses a Stadia map with minor labels removed. Pan and zoom aren’t mocked.</div>
+    <div class="muted">One hard-coded trip: downtown Raleigh → downtown Durham (real route and simplified instructions from the corpus). </div>
+    <div style="margin-top:6px"><b>Basemap:</b> <span id="mapStatus">loading…</span></div>
   </section>
   <section>
     <h2>Screen: <span id="screenName"></span></h2>
@@ -374,8 +384,62 @@ function scoreTrace(trace) {
 }
 const VERDICT_TEXT = { CLOSE: 'Close', ROUGHLY: 'Roughly', WAY_OFF: 'Way off' };
 
+// ------------------------------------------------------------------ basemap (03 §3.4)
+// Stadia vector map with the activity style's label filtering. Authentication is by domain
+// (registered in the Stadia dashboard) or free on localhost, so no API key is in this page.
+// If the style can't load (offline, file://, unregistered domain, the Orca chat preview),
+// the mockup falls back to a placeholder grid.
+const STYLE_URL = 'https://tiles.stadiamaps.com/styles/alidade_smooth.json';
+const MAJOR_CLASSES = ['motorway', 'trunk', 'primary'];
+const DROP_SOURCE_LAYERS = new Set(['poi', 'housenumber', 'aerodrome_label', 'mountain_peak']);
+const KEEP_PLACE_CLASSES = ['city', 'state', 'country', 'continent'];
+let STYLE = null, MAP_STATUS = 'loading…';
+
+/**
+ * Activity style: drop POI, house-number and airport labels (which also hides the
+ * destination's own label), keep road labels only for motorway/trunk/primary, keep place
+ * names only at city level. Layers are matched by source-layer and type, not id, so the
+ * filter survives style updates.
+ */
+function reduceStyle(style) {
+  const removed = [];
+  style.layers = style.layers.filter(l => {
+    if (l.type !== 'symbol') return true;
+    const sl = l['source-layer'];
+    if (DROP_SOURCE_LAYERS.has(sl)) { removed.push(l.id); return false; }
+    if (sl === 'transportation_name') {
+      const major = ['in', 'class', ...MAJOR_CLASSES];          // legacy filter syntax, matching the style
+      l.filter = l.filter ? ['all', l.filter, major] : major;
+      return true;
+    }
+    if (sl === 'place') {
+      const f = JSON.stringify(l.filter || '');
+      const keep = !f.includes('"!in","class"') && KEEP_PLACE_CLASSES.some(c => f.includes(`"${c}"`));
+      if (!keep) { removed.push(l.id); return false; }
+    }
+    return true;
+  });
+  console.info('Activity style removed layers:', removed.join(', '));
+  return style;
+}
+
+const styleReady = (async () => {
+  if (!window.maplibregl) { MAP_STATUS = 'placeholder (map library not loaded)'; return; }
+  if (location.protocol === 'file:') { MAP_STATUS = 'placeholder (open over http, not as a file)'; return; }
+  try {
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch(STYLE_URL, { signal: ctl.signal });
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403
+      ? `HTTP ${r.status}: this domain isn’t registered with Stadia` : `HTTP ${r.status}`);
+    STYLE = reduceStyle(await r.json());
+    MAP_STATUS = 'Stadia Alidade Smooth, labels reduced per 03 §3.4';
+  } catch (e) {
+    MAP_STATUS = `placeholder (${e.name === 'AbortError' ? 'map server unreachable' : e.message})`;
+  }
+})().finally(() => { const s = document.getElementById('mapStatus'); if (s) s.textContent = MAP_STATUS; });
+
 // ------------------------------------------------------------------ map rendering
-const W = 366, H = 500;
 const NS = 'http://www.w3.org/2000/svg';
 function el(tag, attrs, parent) {
   const e = document.createElementNS(NS, tag);
@@ -383,26 +447,76 @@ function el(tag, attrs, parent) {
   if (parent) parent.appendChild(e);
   return e;
 }
-/** A view fits a set of points (meters) into the svg's size, padded by `pad` (fraction). */
-function makeView(svg, ptsM, pad, jitter = 0) {
-  const r = svg.getBoundingClientRect();
-  const w = r.width || W, h = r.height || H;
-  let minX = Math.min(...ptsM.map(p => p.x)), maxX = Math.max(...ptsM.map(p => p.x));
-  let minY = Math.min(...ptsM.map(p => p.y)), maxY = Math.max(...ptsM.map(p => p.y));
-  let cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-  const spanX = (maxX - minX) * (1 + pad) || 1000, spanY = (maxY - minY) * (1 + pad) || 1000;
+
+const MAPS = {};     // screen key -> { map, redraw, framed }
+const FRAMES = {};   // screen key -> view kept across redraws (pin, trace)
+
+function ensureMap(key, svg) {
+  if (MAPS[key]) return MAPS[key];
+  const div = document.createElement('div');
+  div.className = 'ml';
+  svg.parentElement.insertBefore(div, svg);
+  svg.classList.add('overlay');
+  const map = new maplibregl.Map({
+    container: div, style: STYLE, center: [LNG0, LAT0], zoom: 9,
+    dragRotate: false, pitchWithRotate: false, touchPitch: false, fadeDuration: 0,
+    attributionControl: { compact: true },
+  });
+  map.touchZoomRotate.disableRotation();
+  const entry = { map, redraw: () => {}, framed: false };
+  map.on('move', () => entry.redraw());
+  MAPS[key] = entry;
+  return entry;
+}
+
+/**
+ * Frames points (meters) on a screen's map, padded by `pad` and optionally offset by
+ * `jitter`, and returns px/m converters for the SVG overlay. With `keep`, the framing is
+ * done once and reused (pin, trace), so redraws don't reset the user's view.
+ */
+function frame(key, svg, ptsM, pad, jitter = 0, keep = false) {
+  if (keep && FRAMES[key]) return FRAMES[key];
+  const r = svg.parentElement.getBoundingClientRect();
+  const w = r.width || 366, h = r.height || 500;
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const xs = ptsM.map(p => p.x), ys = ptsM.map(p => p.y);
+  let cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const spanX = (Math.max(...xs) - Math.min(...xs)) * (1 + pad) || 1000;
+  const spanY = (Math.max(...ys) - Math.min(...ys)) * (1 + pad) || 1000;
   const mPerPx = Math.max(spanX / w, spanY / h);
   cx += (Math.random() * 2 - 1) * jitter * w * mPerPx;
   cy += (Math.random() * 2 - 1) * jitter * h * mPerPx;
-  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  return {
-    w, h,
-    px: m => [w / 2 + (m.x - cx) / mPerPx, h / 2 - (m.y - cy) / mPerPx],
-    m: (x, y) => ({ x: cx + (x - w / 2) * mPerPx, y: cy - (y - h / 2) * mPerPx }),
-  };
+
+  let v;
+  if (STYLE) {
+    const entry = ensureMap(key, svg);
+    const map = entry.map;
+    map.resize();
+    const sw = fromM({ x: cx - w / 2 * mPerPx, y: cy - h / 2 * mPerPx });
+    const ne = fromM({ x: cx + w / 2 * mPerPx, y: cy + h / 2 * mPerPx });
+    map.fitBounds([[sw.lng, sw.lat], [ne.lng, ne.lat]], { animate: false, padding: 0 });
+    v = {
+      w, h, map, entry,
+      px: m => { const ll = fromM(m); const p = map.project([ll.lng, ll.lat]); return [p.x, p.y]; },
+      m: (x, y) => { const ll = map.unproject([x, y]); return toM({ lat: ll.lat, lng: ll.lng }); },
+    };
+  } else {
+    v = {
+      w, h, map: null, entry: null,
+      px: m => [w / 2 + (m.x - cx) / mPerPx, h / 2 - (m.y - cy) / mPerPx],
+      m: (x, y) => ({ x: cx + (x - w / 2) * mPerPx, y: cy - (y - h / 2) * mPerPx }),
+    };
+  }
+  if (keep) FRAMES[key] = v;
+  return v;
 }
+
+/** Paints the overlay now and again whenever the map moves. */
+function paint(v, fn) { fn(); if (v.entry) v.entry.redraw = fn; }
+
 function drawBase(svg, v) {
   svg.innerHTML = '';
+  if (v.map) return;                                   // the real map draws itself underneath
   el('rect', { x: 0, y: 0, width: v.w, height: v.h, fill: '#eef0ea' }, svg);
   const g = el('g', { stroke: '#e2e5dc', 'stroke-width': 1 }, svg);
   for (let x = 0; x < v.w; x += 46) el('line', { x1: x, y1: 0, x2: x, y2: v.h }, g);
@@ -427,11 +541,13 @@ function marker(svg, v, p, kind) {
   if (kind === 'start') {
     el('circle', { cx: x, cy: y, r: 9, fill: '#0072B2', 'fill-opacity': .18 }, svg);
     el('circle', { cx: x, cy: y, r: 6, fill: '#0072B2', stroke: '#fff', 'stroke-width': 2.5 }, svg);
-  } else {
-    const color = kind === 'dest' ? '#1b1d21' : '#D55E00';
-    el('path', { d: `M${x},${y} c-2,-7 -10,-11 -10,-19 a10,10 0 1 1 20,0 c0,8 -8,12 -10,19z`, fill: color, stroke: '#fff', 'stroke-width': 2 }, svg);
-    el('circle', { cx: x, cy: y - 19, r: 3.5, fill: '#fff' }, svg);
+    return null;
   }
+  const color = kind === 'dest' ? '#1b1d21' : '#D55E00';
+  const g = el('g', {}, svg);
+  el('path', { d: `M${x},${y} c-2,-7 -10,-11 -10,-19 a10,10 0 1 1 20,0 c0,8 -8,12 -10,19z`, fill: color, stroke: '#fff', 'stroke-width': 2 }, g);
+  el('circle', { cx: x, cy: y - 19, r: 3.5, fill: '#fff' }, g);
+  return g;
 }
 function label(svg, x, y, text, color) {
   const t = el('text', { x, y, 'font-size': 15, 'font-weight': 800, fill: color, stroke: '#fff', 'stroke-width': 4,
@@ -439,6 +555,11 @@ function label(svg, x, y, text, color) {
   t.textContent = text;
 }
 const legPts = leg => ROUTE.map((r, i) => [r, routeM[i]]).filter(([r]) => r[2] >= leg.from && r[2] <= leg.to).map(x => x[1]);
+/** Pointer position in overlay coordinates (the viewBox matches the container size). */
+function localPoint(svg, e) {
+  const r = svg.parentElement.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
 
 // ------------------------------------------------------------------ state
 const S = { screen: 'home', mode: 'pinTrace', defaultMode: 'pinTrace', voice: true, pin: null, strokes: [],
@@ -454,8 +575,9 @@ function go(name) {
   const dark = ['drive', 'arrived'].includes(name);
   document.getElementById('status').style.color = dark ? '#fff' : (name === 'offroute' ? '#1b1300' : '#1b1d21');
   document.getElementById('screenName').textContent = NAMES[name];
-  ({ pin: drawPin, pinfb: drawPinFb, trace: drawTrace, tracefb: drawTraceFb, overview: drawOverview }[name] || (() => {}))();
   renderSim();
+  const draw = { pin: drawPin, pinfb: drawPinFb, trace: drawTrace, tracefb: drawTraceFb, overview: drawOverview }[name];
+  if (draw) styleReady.then(() => { if (S.screen === name) draw(); });
 }
 
 function arriveAt() {
@@ -498,23 +620,34 @@ function startMode(mode) {
 }
 
 // ------------------------------------------------------------------ pin
-let pinView = null;
 function drawPin() {
   const svg = document.getElementById('pinMap');
-  if (!pinView) pinView = makeView(svg, [toM(START), toM(DEST)], 1.5, 0.15);   // 2.5x box, jittered
-  drawBase(svg, pinView);
-  marker(svg, pinView, START, 'start');
-  if (S.pin) marker(svg, pinView, S.pin, 'pin');
+  const v = frame('pin', svg, [toM(START), toM(DEST)], 1.5, 0.15, true);   // 2.5x box, jittered
+  const setPin = pt => { S.pin = fromM(v.m(pt.x, pt.y)); document.getElementById('pinCheck').disabled = false; };
+  paint(v, () => {
+    drawBase(svg, v);
+    marker(svg, v, START, 'start');
+    const pin = S.pin && marker(svg, v, S.pin, 'pin');
+    if (pin && v.map) {                                   // drag the pin; the map pans everywhere else
+      pin.style.pointerEvents = 'auto'; pin.style.cursor = 'grab';
+      pin.onpointerdown = e => {
+        e.stopPropagation(); v.map.dragPan.disable();
+        const move = ev => { setPin(localPoint(svg, ev)); v.entry.redraw(); };
+        const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); v.map.dragPan.enable(); };
+        addEventListener('pointermove', move); addEventListener('pointerup', up);
+      };
+    }
+  });
   document.getElementById('pinCheck').disabled = !S.pin;
-  let down = false;
-  const place = e => { const pt = svgPoint(svg, e); S.pin = fromM(pinView.m(pt.x, pt.y)); drawPin(); };
-  svg.onpointerdown = e => { down = true; svg.setPointerCapture(e.pointerId); place(e); };
-  svg.onpointermove = e => { if (down) place(e); };
-  svg.onpointerup = () => { down = false; };
-}
-function svgPoint(svg, e) {
-  const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
-  return p.matrixTransform(svg.getScreenCTM().inverse());
+  if (v.map) {
+    if (!v.entry.pinClick) { v.entry.pinClick = true; v.map.on('click', e => { setPin(e.point); v.entry.redraw(); }); }
+  } else {
+    let down = false;
+    const place = e => { setPin(localPoint(svg, e)); v.entry ? v.entry.redraw() : drawPin(); };
+    svg.onpointerdown = e => { down = true; svg.setPointerCapture(e.pointerId); place(e); };
+    svg.onpointermove = e => { if (down) place(e); };
+    svg.onpointerup = () => { down = false; };
+  }
 }
 function checkPin() {
   S.pinResult = scorePin(S.pin);
@@ -527,33 +660,67 @@ function checkPin() {
 }
 function drawPinFb() {
   const svg = document.getElementById('pinFbMap');
-  const v = makeView(svg, [toM(START), toM(DEST), toM(S.pin)], 0.5);
-  drawBase(svg, v);
-  polyline(svg, v, [toM(S.pin), toM(DEST)], { stroke: '#1b1d21', 'stroke-width': 2, 'stroke-dasharray': '6 6' });
-  marker(svg, v, START, 'start'); marker(svg, v, S.pin, 'pin'); marker(svg, v, DEST, 'dest');
+  const v = frame('pinfb', svg, [toM(START), toM(DEST), toM(S.pin)], 0.5);
+  paint(v, () => {
+    drawBase(svg, v);
+    polyline(svg, v, [toM(S.pin), toM(DEST)], { stroke: '#1b1d21', 'stroke-width': 2, 'stroke-dasharray': '6 6' });
+    marker(svg, v, START, 'start'); marker(svg, v, S.pin, 'pin'); marker(svg, v, DEST, 'dest');
+  });
 }
 function afterPin(skipped) { if (skipped) { S.pin = null; S.pinResult = null; } afterPinFeedback(); }
 function afterPinFeedback() { go(S.mode === 'pinTrace' ? 'trace' : 'overview'); }
 
 // ------------------------------------------------------------------ trace
-let traceView = null;
+// One finger (or the mouse) draws. Two fingers pinch and pan the map; on a desktop, use the
+// scroll wheel to zoom and "Move map" to pan.
+let moveMode = false;
 function drawTrace() {
   const svg = document.getElementById('traceMap');
-  if (!traceView) traceView = makeView(svg, [toM(START), toM(DEST)], 0.6);
-  drawBase(svg, traceView);
-  marker(svg, traceView, START, 'start'); marker(svg, traceView, DEST, 'dest');
-  for (const s of S.strokes) if (s.length > 1) polyline(svg, traceView, s, { stroke: '#D55E00', 'stroke-width': 5, 'stroke-opacity': .8 });
-  document.getElementById('traceCheck').disabled = !S.strokes.some(s => s.length > 1);
-  let cur = null;
-  svg.onpointerdown = e => { svg.setPointerCapture(e.pointerId); const p = svgPoint(svg, e); cur = [traceView.m(p.x, p.y)]; S.strokes.push(cur); };
-  svg.onpointermove = e => {
-    if (!cur) return;
-    const p = svgPoint(svg, e); cur.push(traceView.m(p.x, p.y));
-    const last = svg.querySelector('polyline.live') || el('polyline', { class: 'live', fill: 'none', stroke: '#D55E00',
-      'stroke-width': 5, 'stroke-opacity': .8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
-    last.setAttribute('points', cur.map(m => traceView.px(m).join(',')).join(' '));
+  const v = frame('trace', svg, [toM(START), toM(DEST)], 0.6, 0, true);
+  const live = { stroke: null };
+  const paintTrace = () => {
+    drawBase(svg, v);
+    marker(svg, v, START, 'start'); marker(svg, v, DEST, 'dest');
+    for (const s of S.strokes) if (s.length > 1) polyline(svg, v, s, { stroke: '#D55E00', 'stroke-width': 5, 'stroke-opacity': .8 });
+    document.getElementById('traceCheck').disabled = !S.strokes.some(s => s.length > 1);
   };
-  svg.onpointerup = () => { cur = null; drawTrace(); };
+  paint(v, paintTrace);
+  document.getElementById('moveBtn').style.display = v.map ? '' : 'none';
+
+  const target = v.map ? v.map.getCanvasContainer() : svg;
+  if (target.dataset.traceBound) return;
+  target.dataset.traceBound = '1';
+  const pointers = new Set();
+  let cur = null;
+  target.addEventListener('pointerdown', e => {
+    pointers.add(e.pointerId);
+    if (moveMode) return;
+    if (pointers.size > 1) {                              // second finger: this is a pinch, not a stroke
+      if (cur) { S.strokes.splice(S.strokes.indexOf(cur), 1); cur = null; paintTrace(); }
+      return;
+    }
+    if (!v.map) svg.setPointerCapture(e.pointerId);
+    const p = localPoint(svg, e);
+    cur = [v.m(p.x, p.y)]; S.strokes.push(cur);
+  });
+  target.addEventListener('pointermove', e => {
+    if (!cur || moveMode) return;
+    const p = localPoint(svg, e); cur.push(v.m(p.x, p.y));
+    if (!live.stroke || !live.stroke.isConnected) live.stroke = el('polyline', { fill: 'none', stroke: '#D55E00',
+      'stroke-width': 5, 'stroke-opacity': .8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+    live.stroke.setAttribute('points', cur.map(m => v.px(m).join(',')).join(' '));
+  });
+  const end = e => { pointers.delete(e.pointerId); if (cur) { cur = null; paintTrace(); } };
+  target.addEventListener('pointerup', end);
+  target.addEventListener('pointercancel', end);
+  if (v.map) v.map.dragPan.disable();
+}
+function toggleMove() {
+  moveMode = !moveMode;
+  const m = MAPS.trace && MAPS.trace.map;
+  if (m) moveMode ? m.dragPan.enable() : m.dragPan.disable();
+  const b = document.getElementById('moveBtn');
+  b.textContent = moveMode ? 'Draw' : 'Move map';
 }
 function undoStroke() { S.strokes.pop(); drawTrace(); }
 function clearStrokes() { S.strokes = []; drawTrace(); }
@@ -567,11 +734,13 @@ function checkTrace() {
 function drawTraceFb() {
   const svg = document.getElementById('traceFbMap');
   const line = S.strokes.filter(s => s.length > 1).flat();
-  const v = makeView(svg, routeM.concat(line), 0.25);
-  drawBase(svg, v);
-  polyline(svg, v, routeM, { stroke: '#0072B2', 'stroke-width': 6 });
-  for (const s of S.strokes) if (s.length > 1) polyline(svg, v, s, { stroke: '#D55E00', 'stroke-width': 6, 'stroke-opacity': .55 });
-  marker(svg, v, START, 'start'); marker(svg, v, DEST, 'dest');
+  const v = frame('tracefb', svg, routeM.concat(line), 0.25);
+  paint(v, () => {
+    drawBase(svg, v);
+    polyline(svg, v, routeM, { stroke: '#0072B2', 'stroke-width': 6 });
+    for (const s of S.strokes) if (s.length > 1) polyline(svg, v, s, { stroke: '#D55E00', 'stroke-width': 6, 'stroke-opacity': .55 });
+    marker(svg, v, START, 'start'); marker(svg, v, DEST, 'dest');
+  });
 }
 function afterTrace(skipped) { if (skipped) { S.strokes = []; S.traceResult = null; } go('overview'); }
 
@@ -582,25 +751,33 @@ function drawOverview() {
   document.getElementById('ovArrive').textContent = `${TRIP_MINUTES} min · arrive ${arriveAt()}`;
   document.getElementById('summary').textContent = SUMMARY;
   const svg = document.getElementById('ovMap');
-  const v = makeView(svg, routeM, 0.35);
-  drawBase(svg, v);
-  LEGS.forEach((leg, i) => {
-    const pts = legPts(leg);
-    polyline(svg, v, pts, { stroke: leg.color, 'stroke-width': selLeg === i ? 10 : 7, 'stroke-opacity': selLeg < 0 || selLeg === i ? 1 : .35 });
+  const v = frame('overview', svg, routeM, 0.35);
+  paintOverview(svg, v);
+}
+function paintOverview(svg, v) {
+  paint(v, () => {
+    drawBase(svg, v);
+    LEGS.forEach((leg, i) => {
+      polyline(svg, v, legPts(leg), { stroke: leg.color, 'stroke-width': selLeg === i ? 10 : 7,
+        'stroke-opacity': selLeg < 0 || selLeg === i ? 1 : .35 });
+    });
+    LEGS.forEach((leg, i) => {
+      const pts = legPts(leg), mid = pts[Math.floor(pts.length / 2)];
+      const [x, y] = v.px(mid);
+      const dx = [10, 0, 0, 62][i], dy = [-16, -14, -14, 4][i];   // hand-placed offsets so labels clear the line
+      const half = leg.road.length * 4.6 + 6;                     // rough half-width of the label
+      label(svg, Math.max(half, Math.min(v.w - half, x + dx)), Math.max(18, Math.min(v.h - 8, y + dy)), leg.road, leg.color);
+    });
+    marker(svg, v, START, 'start'); marker(svg, v, DEST, 'dest');
   });
-  LEGS.forEach((leg, i) => {
-    const pts = legPts(leg), mid = pts[Math.floor(pts.length / 2)];
-    const [x, y] = v.px(mid);
-    const dx = [10, 0, 0, 62][i], dy = [-16, -14, -14, 4][i];   // hand-placed offsets so labels clear the line
-    const half = leg.road.length * 4.6 + 6;                     // rough half-width of the label
-    label(svg, Math.max(half, Math.min(v.w - half, x + dx)), Math.max(18, Math.min(v.h - 8, y + dy)), leg.road, leg.color);
-  });
-  marker(svg, v, START, 'start'); marker(svg, v, DEST, 'dest');
   document.getElementById('legList').innerHTML = LEGS.map((leg, i) =>
-    `<div class="leg ${selLeg === i ? 'sel' : ''}" onclick="selLeg = selLeg === ${i} ? -1 : ${i}; drawOverview()">
+    `<div class="leg ${selLeg === i ? 'sel' : ''}" onclick="selectLeg(${i})">
        <div class="sw" style="background:${leg.color}"></div>
        <div><b>${leg.road}</b><span>${leg.entry}</span></div><div class="d">${leg.miles} mi</div></div>`).join('');
+  overviewView = v;
 }
+let overviewView = null;
+function selectLeg(i) { selLeg = selLeg === i ? -1 : i; paintOverview(document.getElementById('ovMap'), overviewView); }
 
 // ------------------------------------------------------------------ drive
 function startDrive() {
@@ -665,9 +842,9 @@ function renderSim() {
   const html = {
     home: `<div class="muted">Type at least 3 letters in “Where to?”, pick the result, then choose an activity. The gear opens settings.</div>`,
     settings: `<div class="muted">Voice on/off and the default activity (it’s highlighted in the choice sheet).</div>`,
-    pin: `<div class="muted">Tap or drag on the map to place your guess. The view is the start/destination box expanded 2.5× with a random offset, so the destination isn’t simply in the middle.</div>`,
+    pin: `<div class="muted">Tap the map to place your guess; drag the pin to adjust. Drag the map to pan, scroll or pinch to zoom. The view is the start/destination box expanded 2.5× with a random offset, so the destination isn’t simply in the middle.</div>`,
     pinfb: scoreLine(S.pinResult) + `<div class="muted">Close &lt; 15% of the trip’s straight-line distance (or &lt; 300 m), Roughly &lt; 35%.</div>`,
-    trace: `<div class="muted">Draw with the mouse or a finger. Several strokes are joined in order. No snapping to roads.</div>`,
+    trace: `<div class="muted">Draw with the mouse or one finger; several strokes are joined in order, with no snapping to roads. Two fingers pinch and pan. On a desktop, scroll to zoom and use “Move map” to pan.</div>`,
     tracefb: scoreLine(S.traceResult) + `<div class="muted">Symmetric mean distance ÷ route length: Close &lt; 3% (or &lt; 200 m), Roughly &lt; 8%.</div>`,
     overview: `<div class="muted">Tap a leg in the list to highlight it.</div>`,
     drive: `<div class="muted">Instruction ${S.step + 1} of ${STEPS.length}. The app advances 30 m past each maneuver; here you do it by hand.</div>
@@ -690,7 +867,8 @@ function restart() {
   clearInterval(S.autoTimer);
   Object.assign(S, { pin: null, strokes: [], step: 0, offRoute: 0, reroutes: 0, outcome: null, pinResult: null,
     traceResult: null, handedOff: false, madeIt: null, startedAt: null, createdAt: null });
-  pinView = null; traceView = null; selLeg = -1;
+  for (const k in FRAMES) delete FRAMES[k];
+  selLeg = -1; if (moveMode) toggleMove();
   document.getElementById('q').value = ''; onSearch(); closeSheet();
   document.querySelectorAll('.toggle button').forEach(b => b.classList.remove('sel'));
   document.getElementById('recordBox').style.display = 'none';
