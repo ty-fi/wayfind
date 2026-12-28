@@ -24,3 +24,20 @@ Read them in order. A developer (or Claude Code) should be able to build the pro
 ## One-line summary of the prototype
 
 A native Android app (Kotlin) on OpenStreetMap data via Stadia Maps: optionally guess where the destination is and trace the route with your finger, see a simple colored overview of the route, then drive with one big text instruction at a time, spoken once, plus a quiet off-route alert that offers “I’ll find my way” or “Take me to Google Maps.” A single “How did you do?” at the end.
+
+## Building
+
+Requirements: Android Studio (its bundled JDK works for the command line too) and the Android SDK with platform `android-37.2`.
+
+1. Copy `local.properties.example` to `local.properties` and set `sdk.dir` and `stadia.apiKey` (`STADIA_API` also works; a free key from the [Stadia Maps dashboard](https://client.stadiamaps.com/)). `local.properties` is git-ignored. Instead of the file, you can set the `STADIA_API_KEY` environment variable.
+2. From the command line:
+
+   ```sh
+   export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+   ./gradlew :core-routing:test      # unit tests, plus the live Stadia smoke test if a key is set
+   ./gradlew :app:assembleDebug      # debug APK
+   ```
+
+The live test (`StadiaLiveTest`) fetches one real route (about 20 Stadia credits), prints its raw maneuvers, and saves the response to `testdata/routes/`. It is skipped when no key is configured.
+
+Modules so far: `app`, `core-model`, `core-routing`. The rest of the layout in `docs/03-implementation.md` §1.1 (`core-steps`, `core-geo`, `core-data`) is added at the milestone that needs it.

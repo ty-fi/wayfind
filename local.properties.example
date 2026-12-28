@@ -1,0 +1,3 @@
+# Copy to local.properties (git-ignored). Android Studio adds sdk.dir itself.
+sdk.dir=/Users/YOU/Library/Android/sdk
+stadia.apiKey=YOUR_STADIA_API_KEY
