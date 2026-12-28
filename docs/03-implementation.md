@@ -170,14 +170,18 @@ Implement as a Kotlin `enum` with an `UNKNOWN` fallback so new types don’t cra
 
 ### 4.2 Road naming
 
-A helper `roadName(maneuver)` used everywhere:
+A helper used everywhere (`RoadNames` and `displayRoad` in `core-steps`):
 
-1. Prefer a **route number** if the maneuver’s `street_names` include one (pattern like `I-95`, `US 1`, `NC 54`, `SR 7`; normalize to `I-95`, `US-1`, `NC-54`). Add direction if present (`I-95 N` → “I-95 North”).
-2. Otherwise the first street name (“Glenwood Avenue”).
-3. Otherwise, if the maneuver has sign text, use that.
-4. Otherwise “the road” (and flag the step as `unnamed` so tests can count them).
+1. Use the **first name Valhalla gives**, not a ranking by road class (decided 2026-12-27). Valhalla already lists route numbers first on highways (`["I 885 North", "Durham Freeway"]`) and street names first on surface streets (`["South Roxboro Street", "US 15 Business"]`), which matches what the signs say. Ranking by class would turn Roxboro Street into “US-15 Business.”
+   - **Turns:** use `begin_street_names` when present. It names the road at the turn, which is the street sign the driver sees (“Turn right onto North McDowell Street” rather than “onto US 70”).
+   - **Exits and forks:** prefer the sign’s first `exit_branch_elements` entry. It is what the sign says, and it can differ from `street_names` (an exit signed “Wade Avenue” whose `street_names` are `["US 70", "NC 50"]`).
+   - If the chosen name is a route number without a direction and the sign or another name gives the same route with one, use that (`NC 147` + sign `NC 147 North` → “NC-147 North”).
+2. Otherwise, if the maneuver has sign text, use that.
+3. Otherwise the step is **unnamed**: the road is left out (“Turn left”, not “Turn left onto the road”) and the step is flagged so tests can count them.
 
-Two road names are **the same road** if their normalized forms share any element (Valhalla often lists both a name and a number, e.g. `["Capital Boulevard", "US 1"]`).
+Route numbers are normalized: `I 40 W` → “I-40 West”, `US 15 Business` → “US-15 Business”, `NC 147` → “NC-147”. Valhalla separates them with spaces, not hyphens.
+
+Two road names are **the same road** if any of their normalized names match, ignoring a trailing direction on route numbers (Valhalla often lists both a name and a number, e.g. `["Capital Boulevard", "US 1"]`). This check uses every name, not just the displayed one.
 
 ### 4.3 Rules, applied in order
 
@@ -185,12 +189,12 @@ Each rule works on a list of steps and returns a new list. Keep each rule a sepa
 
 1. **Parse.** One raw step per maneuver, carrying type, road names, sign info, length, time, and shape index range.
 2. **Drop continues.** Remove `continue` (8) and `stay straight` (22) when the road stays the same. Add their length to the previous step.
-3. **Drop same-road forks.** Remove `stay left/right` (23, 24) when the road name is the same before and after. Keep them when the road changes (a highway split: “Keep left onto I-40 West”).
+3. **Drop same-road forks.** Remove `stay left/right` (23, 24) when the road name is the same before and after. Keep them when the road changes (a highway split: “Keep left onto I-40 West”). Also keep them, even on a shared name, when the fork’s sign has an exit number or a branch to a different road: I-885 North and NC-147 both carry “Durham Freeway,” but the split between them is a real choice.
 4. **Keep name changes, reworded.** `becomes` (7) is kept as “Road becomes [name]” only when the new name is a different road (§4.2). Drop it when only the formatting differs.
-5. **Collapse highway exits.** A ramp or exit (17–21), optionally followed by a fork (22–24) and/or a merge (25), becomes **one** step: “Take exit [number] toward [toward text] onto [road].” Omit parts that are missing. The merge’s road is the destination road.
+5. **Collapse highway exits.** A ramp or exit (17–21), optionally followed by a fork (22–24) and/or a merge (25, and merge right/left 37/38), becomes **one** step: “Take exit [number] toward [toward text] onto [road].” Omit parts that are missing (“Take the exit toward …” when there is no number). The merge’s road is the destination road, else the sign’s branch. A fork or merge is only absorbed while the part before it is shorter than **1.5 km** (`RAMP_MAX_METERS`): Valhalla sometimes labels a maneuver “exit” and then runs it for miles before the next fork, and those must stay separate steps. A “toward” that names the destination road itself is skipped in favor of the next one.
 6. **Collapse roundabouts.** Enter (26) + exit (27) becomes “At the roundabout, take the [ordinal] exit onto [road].”
 7. **Merge jogs.** Two consecutive turns where the first step is shorter than **150 m (500 ft)** become one: “Right onto Oak Street, then a quick left onto Elm Street.” At most two turns per merged step; a third starts a new step.
-8. **Start step.** “Head [compass direction] on [road].” Compass direction from the first shape segment’s bearing, 8-way.
+8. **Start step.** “Head [compass direction] on [road].” Compass direction, 8-way, from the bearing to the first shape point at least 30 m along the start maneuver, but never past the start maneuver’s end (the first segment can be a few feet long, and looking further reads the next turn instead).
 9. **Destination step.** “[Destination name] is on your [left/right]” (or just “Arrive at [name]”).
 10. **Final check.** No two consecutive steps on the same road with no action between them; if found, merge them. Count `unnamed` steps.
 
@@ -205,8 +209,10 @@ Each rule works on a list of steps and returns a new list. Keep each rule a sepa
 | U-turn | Make a U-turn onto {road} | |
 | Highway entry | Take {road} | Take I-440 West |
 | Exit | Take exit {n} toward {toward} onto {road} | Take exit 14 toward Raleigh onto US-1 |
-| Fork (road changes) | Keep {left/right} onto {road} | Keep left onto I-40 West |
-| Name change | {old} becomes {new} | Main Street becomes US-1 |
+| Fork (road changes) | Keep {left/right} [at exit {n}] onto {road} | Keep left at exit 9 onto NC-147 North |
+| Continue (road changes) | Continue onto {road} | Continue onto Oak Street |
+| Merge (not after a ramp) | Merge onto {road} | |
+| Name change | Road becomes {new} | Road becomes US-1 |
 | Roundabout | At the roundabout, take the {nth} exit onto {road} | |
 | Jog | {Turn A}, then a quick {left/right} onto {road B} | Right onto Oak St, then a quick left onto Elm St |
 | Ferry | Take the ferry to {name} | |
@@ -214,7 +220,9 @@ Each rule works on a list of steps and returns a new list. Keep each rule a sepa
 
 Never include distances or times in drive-screen instructions.
 
-**Highway entry vs turn:** if a turn or ramp leads onto a road whose name is a route number of type Interstate/US/freeway class, use “Take {road}” rather than “Turn right onto {road}.”
+Unnamed roads drop the `onto {road}` part. Unknown maneuver types fall back to Valhalla’s own instruction text.
+
+**Highway entry vs turn:** a ramp (17–19) with no exit number becomes “Take {road}.” A plain turn always stays “Turn {left/right} onto {road},” even onto an Interstate or US route: US routes are often ordinary streets, and dropping left/right would lose the one thing the driver needs at an intersection. (The original spec used “Take” for turns onto Interstate/US roads too; changed during M1.)
 
 ### 4.5 Worked example (illustrative)
 
