@@ -15,7 +15,7 @@
 | Instruction text | **Rules and templates, no LLM** | Predictable, testable, never invents a road | LLM-generated instructions |
 | Road name shown | **First name Valhalla gives**; at turns the name at the transition point; at exits and forks the sign’s branch text (2026-12-27) | Valhalla already orders names the way signs read (route number first on highways, street name first on streets); simpler than ranking | Rank by road class (Interstate > US > state > street) |
 | Drive screen | **One instruction at a time**, large type, spoken once, plus destination and arrival time | A list in big type still means reading while driving | Full list of steps in large type |
-| Distance to next step | **Never shown** | Anchors attention to the road and signs, not a countdown | Distance countdown |
+| Distance to next step | **Static, rounded distance** shown with each instruction and spoken once; never updates (2026-12-28) | Tells the driver roughly how long until the step (a 1 mi street vs a 9 mi highway leg) without a countdown to watch; under 2 mi to the nearest ¼ mi, then whole miles | Never shown (original spec); live distance countdown |
 | Landmarks (“until you cross the river”) | **Deferred** | Feasible by intersecting the route with rivers and railways in OSM, but road names and signs cover most needs | — |
 | Activity order | **Pin → Trace → Overview** | The overview doubles as the answer key | — |
 | Trace feedback | **Overlay + Close / Roughly / Way off**, no numbers | “Half a mile off on average” isn’t intuitive to a regular user; per-turn feedback would need road snapping and would be noisy | Numeric score; per-segment callouts |

@@ -5,21 +5,21 @@
       m2 · 0.11 mi
  3. Turn left onto East Edenton Street
       m3 · 0.20 mi
- 4. Turn right onto North McDowell Street
+ 4. [In ¼ mi] Turn right onto North McDowell Street
       m4 · 0.87 mi
- 5. Take the exit toward I-40 West onto Wade Avenue
+ 5. [In ¾ mi] Take the exit toward I-40 West onto Wade Avenue
       m5 · 6.25 mi
- 6. Keep left onto I-40 West
+ 6. [In 6 mi] Keep left onto I-40 West
       m6 · 9.20 mi
- 7. Take exit 279B toward Downtown Durham onto I-885 North
+ 7. [In 9 mi] Take exit 279B toward Downtown Durham onto I-885 North
       m7 · 4.77 mi
- 8. Keep left at exit 9 onto NC-147 North
+ 8. [In 5 mi] Keep left at exit 9 onto NC-147 North
       m8 · 2.60 mi
- 9. Take exit 3B onto Jackie Robinson Drive
+ 9. [In 3 mi] Take exit 3B onto Jackie Robinson Drive
       m9 · 0.26 mi
-10. Turn right onto South Roxboro Street
+10. [In ¼ mi] Turn right onto South Roxboro Street
       m10 · 0.33 mi
-11. Left, then a quick left
+11. [In ¼ mi] Left, then a quick left
       m11-12 · 0.03 mi · UNNAMED
 12. Arrive at downtown Durham
       m13 · 0.00 mi

@@ -105,14 +105,15 @@ flowchart TD
 
 **Layout (portrait; landscape the same, side by side)**
 - **Current instruction**, very large, bold, high contrast, up to two lines: “Take I-95 North.” Exit numbers and sign text in the instruction where available: “Exit 14 toward Raleigh.”
+- Above it, smaller: a **static distance** to the step, measured from the previous step and rounded (“In ¾ mi”, “In 6 mi”; `03` §4.4.1). It is fixed when the instruction appears and **does not update** as the driver moves.
 - Under it, smaller: **destination name** and **arrival time**.
-- Nothing else. No map, no distance to the next step, no countdown, no progress bar.
+- Nothing else. No map, no countdown, no progress bar.
 - Dark, high-contrast theme regardless of system setting. Screen kept on.
 
 **Behavior**
 - The instruction changes when the driver reaches the point where the previous step ends (`03` §6.2). When it changes:
   - The text crossfades (no flashing).
-  - If voice is on, the new instruction is **spoken once** via Android text-to-speech.
+  - If voice is on, the new instruction is **spoken once** via Android text-to-speech, led by its distance (“In 6 miles, keep left onto I-40 West”).
   - No sound otherwise.
 - Instructions are the **simplified steps** (`03` §4), not Valhalla’s raw maneuvers.
 - On arrival (within roughly 50 m of the destination, or the final step’s end), the screen shows “You’ve arrived” and moves to the rating screen after a few seconds or on tap.
@@ -149,4 +150,4 @@ flowchart TD
 
 - **Nothing interactive is required while moving** except the off-route choice, and that has an automatic fallback.
 - **No LLM-generated text anywhere.** All text comes from templates plus route data.
-- **Units:** miles and feet for US locale, km and m otherwise. Distances appear only on the Overview and Pin feedback, never on the Drive screen.
+- **Units:** miles and feet for US locale, km and m otherwise. Distances appear on the Overview, Pin feedback, and as the static per-step distance on the Drive screen (no live distances).

@@ -99,6 +99,7 @@
   .drive { background: #000; color: #fff; justify-content: center; }
   .drive .instr { font-size: 38px; font-weight: 800; line-height: 1.15; padding: 0 26px; transition: opacity .35s; min-height: 132px;
                   display: flex; align-items: flex-end; }
+  .drive .dist { padding: 0 26px 6px; font-size: 24px; font-weight: 700; color: #b8bec7; min-height: 30px; transition: opacity .35s; }
   .drive .meta { padding: 18px 26px 0; font-size: 18px; color: #b8bec7; }
   .drive .meta b { color: #fff; font-weight: 600; }
   .drive .end { position: absolute; bottom: 22px; left: 0; right: 0; text-align: center; }
@@ -227,6 +228,7 @@
 
   <!-- 7 Drive -->
   <div class="screen drive" id="s-drive">
+    <div class="dist" id="dist"></div>
     <div class="instr" id="instr"></div>
     <div class="meta"><b class="destName"></b> · arrive <span class="arriveAt"></span></div>
     <div class="end"><button onclick="endTrip()">End trip</button></div>
@@ -334,6 +336,22 @@ const STEPS = [                        // testdata/expected/m0-raleigh-durham.tx
   'Left, then a quick left',
   'Arrive at Downtown Durham',
 ];
+// Miles from each step to the next (SimpleStep.lengthMeters), from the same golden file.
+const STEP_MILES = [0.0027, 0.1112, 0.2019, 0.8668, 6.2491, 9.2037, 4.7727, 2.5991, 0.2597, 0.3324, 0.0273, 0];
+// Static distance shown with step i (03 §4.4.1): the distance from step i-1. Under 2 mi to the
+// nearest quarter, from 2 mi to the nearest mile; nothing when it rounds to zero. Never counts down.
+function stepDistance(i) {
+  if (i <= 0) return null;
+  const d = STEP_MILES[i - 1];
+  const q = d < 2 ? Math.round(d * 4) : Math.round(d) * 4;
+  if (q <= 0) return null;
+  const whole = Math.floor(q / 4), frac = q % 4;
+  const text = 'In ' + (whole ? whole : '') + ['', '¼', '½', '¾'][frac] + ' mi';
+  const spoken = whole === 0 ? ['', 'In a quarter mile', 'In half a mile', 'In three quarters of a mile'][frac]
+    : frac === 0 ? `In ${whole} mile${whole === 1 ? '' : 's'}`
+    : `In ${whole} and ${['', 'a quarter', 'a half', 'three quarter'][frac]} miles`;
+  return { text, spoken };
+}
 // Overview legs per 03 §4.6 (major = at least 10% of 24.6 mi; minor segments merged into neighbors).
 const LEGS = [
   { road: 'Wade Avenue',   miles: 7, entry: 'Exit toward I-40 West',            from: 0,   to: 359, color: '#0072B2' },
@@ -803,10 +821,14 @@ function startDrive() {
   refreshText(); showInstruction(true); go('drive');
 }
 function showInstruction(speakIt) {
-  const e = document.getElementById('instr');
-  e.style.opacity = 0;
-  setTimeout(() => { e.textContent = STEPS[S.step]; e.style.opacity = 1; refreshText(); }, 180);
-  if (speakIt) speak(STEPS[S.step]);
+  const e = document.getElementById('instr'), dEl = document.getElementById('dist');
+  const d = stepDistance(S.step);
+  e.style.opacity = 0; dEl.style.opacity = 0;
+  setTimeout(() => {
+    e.textContent = STEPS[S.step].replace(/-(?=\d)/g, '\u2011'); dEl.textContent = d ? d.text : '';
+    e.style.opacity = 1; dEl.style.opacity = 1; refreshText();
+  }, 180);
+  if (speakIt) speak(d ? `${d.spoken}, ${STEPS[S.step][0].toLowerCase()}${STEPS[S.step].slice(1)}` : STEPS[S.step]);
 }
 function nextStep() {
   if (S.step >= STEPS.length - 2) { arrive(); return; }
@@ -865,7 +887,7 @@ function renderSim() {
     trace: `<div class="muted">Draw with the mouse or one finger; several strokes are joined in order, with no snapping to roads. Two fingers pinch and pan. On a desktop, scroll to zoom and use “Move map” to pan.</div>`,
     tracefb: scoreLine(S.traceResult) + `<div class="muted">Symmetric mean distance ÷ route length: Close &lt; 3% (or &lt; 200 m), Roughly &lt; 8%.</div>`,
     overview: `<div class="muted">Tap a leg in the list to highlight it.</div>`,
-    drive: `<div class="muted">Instruction ${S.step + 1} of ${STEPS.length}. The app advances 30 m past each maneuver; here you do it by hand.</div>
+    drive: `<div class="muted">Instruction ${S.step + 1} of ${STEPS.length}. The app advances 30 m past each maneuver; here you do it by hand. The distance is fixed when the instruction appears.</div>
             <button class="primary" onclick="nextStep()">Pass the maneuver</button>
             <button onclick="leaveRoute()">Leave the route</button>
             <button onclick="arrive()">Arrive</button>`,

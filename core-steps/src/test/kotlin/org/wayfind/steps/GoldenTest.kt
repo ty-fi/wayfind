@@ -52,7 +52,8 @@ class GoldenTest {
             appendLine("# $name: ${route.maneuvers.size} maneuvers -> ${steps.size} steps, ${steps.count { it.unnamed }} unnamed")
             steps.forEachIndexed { i, s ->
                 val ms = s.maneuverIndices.let { if (it.size == 1) "m${it[0]}" else "m${it.first()}-${it.last()}" }
-                appendLine("%2d. %s".format(i + 1, s.instruction))
+                val shown = DriveDistance.approachMeters(steps, i)?.let { DriveDistance.label(it, route.units) }
+                appendLine("%2d. %s%s".format(i + 1, shown?.let { "[${it.text}] " } ?: "", s.instruction))
                 appendLine("      %s · %.2f %s%s".format(ms, s.lengthMeters * perMeter, unit, if (s.unnamed) " · UNNAMED" else ""))
             }
         }

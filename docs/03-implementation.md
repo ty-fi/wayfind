@@ -218,7 +218,17 @@ Each rule works on a list of steps and returns a new list. Keep each rule a sepa
 | Ferry | Take the ferry to {name} | |
 | Destination | {dest} is on your {side} | Whole Foods is on your right |
 
-Never include distances or times in drive-screen instructions.
+Instruction text itself never includes distances or times; the distance is a separate label (§4.4.1).
+
+#### 4.4.1 Static step distance
+
+Each drive-screen instruction except the first carries a distance: the previous step’s `lengthMeters` (the distance from that step to this one). It is computed once and **never updated** from GPS, so it reads the same the whole time the instruction is shown. (`DriveDistance` in `:core-steps`.)
+
+- Under 2 mi: round to the nearest ¼ mi (“In ¼ mi”, “In 1½ mi”).
+- 2 mi and up: round to the nearest mile (“In 6 mi”).
+- If it rounds to zero (under ⅛ mi), show nothing.
+- Spoken once with the instruction: “In 6 miles, keep left onto I-40 West”; “In a quarter mile, turn right onto …”.
+- Kilometers use the same rule for now (¼ km steps under 2 km, then whole km); revisit for metric users.
 
 Unnamed roads drop the `onto {road}` part. Unknown maneuver types fall back to Valhalla’s own instruction text.
 
@@ -331,7 +341,7 @@ On each GPS fix:
 
 The **displayed instruction** is the next simplified step whose begin point is ahead of `progressIndex`. It advances when `progressIndex` passes that step’s begin shape index **plus 30 m** (so the driver is clearly through the maneuver before the next instruction appears). When it advances, speak it once.
 
-This means while driving 40 miles on I-95, the screen reads “Take exit 293 toward Durham onto I-40 West” the whole way. That is intentional: the driver watches for the sign, not a countdown.
+This means while driving 40 miles on I-95, the screen reads “In 40 mi · Take exit 293 toward Durham onto I-40 West” the whole way. That is intentional: the distance sets expectations when the step appears, and after that the driver watches for the sign, not a countdown.
 
 ### 6.3 Off-route detection
 
